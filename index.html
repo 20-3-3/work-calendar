@@ -518,6 +518,7 @@
     overflow-y: auto;
   }
   .confirm-msg{
+    white-space: pre-line;
     font-size: 14px;
     line-height: 1.4;
     margin-bottom: 16px;
@@ -706,6 +707,15 @@
     color:#000; background: var(--teal); box-shadow: 0 0 12px rgba(0,229,255,0.55);
   }
   .update-toast .ut-x{ color: var(--muted); cursor:pointer; padding: 4px 6px; }
+  .undo-btn{
+    flex:none; align-self:center; cursor:pointer; white-space:nowrap;
+    font-size: 13px; font-weight: 600; color: var(--amber);
+    padding: 8px 14px; border-radius: 999px;
+    border: 1px solid rgba(255,149,0,0.55); background: rgba(255,149,0,0.10);
+    box-shadow: 0 0 10px rgba(255,149,0,0.35);
+  }
+  .undo-btn .uc{ font-weight:400; opacity:.75; margin-left:4px; }
+  .update-toast .ut-btn.undo{ color:#000; background: var(--amber); box-shadow: 0 0 12px rgba(255,149,0,0.55); }
   @keyframes toastIn{ from{ transform:translate(-50%, 20px); opacity:0; } to{ transform:translate(-50%, 0); opacity:1; } }
   .update-btn{
     margin-top: 14px;
@@ -898,7 +908,7 @@
   // whenever the saved shape changes — never rename/remove existing fields, only add.
   // This is how future updates avoid wiping out a user's existing shifts/workplaces.
   const CURRENT_VERSION = 8;
-  const APP_BUILD = 'iOS · 2026-11-28 · v23.1';
+  const APP_BUILD = 'iOS · 2026-11-30 · v24';
 
   let state = {
     version: CURRENT_VERSION,
@@ -1315,7 +1325,121 @@
       }catch(e){ /* no storage at all, stay in-memory */ }
     }
     normalizeState();
+    undoLoad();
     loaded = true;
+    render();
+  }
+
+  // ---- Отмена (v24) ----
+  // При каждом сохранении сравниваем сохраняемый текст с прошлым сохранением. Если изменились работы, смены,
+  // выплаты или премии — кладём ПРЕЖНИЙ текст в историю. «Отменить» возвращает эти четыре части (профиль не трогает).
+  // Набор текста в одном поле (один день / одна работа) в течение 20 с — одно изменение.
+  // История хранится отдельно от данных: wc-undo (список) и wc-undo-<id> (снимки); при нехватке места
+  // старые снимки выбрасываются, сами данные (wc-data) от этого не зависят.
+  const UNDO_MAX = 15, UNDO_BYTES = 1500000, UNDO_MERGE_MS = 20000;
+  let undoBase = null, undoList = [], undoToast = null, undoToastTimer = null;
+  function daysWord(n){ const a = n % 10, b = n % 100; return (a === 1 && b !== 11) ? 'день' : (a >= 2 && a <= 4 && (b < 12 || b > 14)) ? 'дня' : 'дней'; }
+  // Что изменилось между прежними данными и текущими: подпись, «подпись» для склейки и месяц для перехода
+  function undoDescribe(prev){
+    const ps = prev.shifts || {}, cs = state.shifts, changed = [];
+    Object.keys(cs).forEach(function(k){ if(JSON.stringify(cs[k]) !== JSON.stringify(ps[k])) changed.push(k); });
+    Object.keys(ps).forEach(function(k){ if(!(k in cs)) changed.push(k); });
+    changed.sort();
+    const parts = [], sig = []; let month = null, big = false;
+    if(changed.length === 1){
+      const k = changed[0], [y,m,d] = k.split('-').map(Number);
+      parts.push((ps[k] && !cs[k] ? 'очистка ' : '')+d+' '+MONTHS_GEN[m-1]);
+      sig.push('d:'+k); month = [y, m-1];
+    } else if(changed.length > 1){
+      const ms = [];
+      changed.forEach(function(k){ const mk = k.slice(0,7); if(ms.indexOf(mk) < 0) ms.push(mk); });
+      const mName = function(mk){ return MONTHS[+mk.slice(5,7)-1].toLowerCase(); };
+      const yr = ms[ms.length-1].slice(0,4);
+      parts.push(changed.length+' '+daysWord(changed.length)+' · '+(ms.length === 1 ? mName(ms[0]) : mName(ms[0])+(ms.length > 2 ? '…' : '–')+mName(ms[ms.length-1]))+' '+yr);
+      sig.push('m'); big = true;
+      month = [+changed[0].slice(0,4), +changed[0].slice(5,7)-1];
+    }
+    const pw = prev.workplaces || [], cw = state.workplaces;
+    if(JSON.stringify(pw) !== JSON.stringify(cw)){
+      if(pw.length > cw.length){
+        const gone = pw.find(function(w){ return !cw.some(function(x){ return x.id === w.id; }); });
+        parts.push('удалено место работы'+(gone ? ' «'+gone.name+'»' : '')); big = true; sig.push('wdel');
+      } else if(pw.length < cw.length){
+        parts.push('новое место работы «'+cw[cw.length-1].name+'»'); sig.push('wadd');
+      } else {
+        const w = cw.find(function(x, i){ return JSON.stringify(x) !== JSON.stringify(pw[i]); });
+        parts.push('настройки «'+(w ? w.name : 'работы')+'»'); sig.push('w:'+(w ? w.id : ''));
+      }
+    }
+    if(JSON.stringify(prev.payments || []) !== JSON.stringify(state.payments)){ parts.push('выплаты'); sig.push('p'); }
+    if(JSON.stringify(prev.bonuses || {}) !== JSON.stringify(state.bonuses)){ parts.push('премиальная часть'); sig.push('b'); }
+    if(!parts.length) return null;   // изменился только профиль (настройки импорта и т. п.) — в историю не кладём
+    const label = parts.join(' + ');
+    return { label: label.charAt(0).toUpperCase()+label.slice(1), sig: sig.join('|'), month: month, big: big };
+  }
+  function undoSaveIndex(){
+    try{ localStorage.setItem('wc-undo', JSON.stringify(undoList.map(function(e){ return { id:e.id, label:e.label, sig:e.sig, at:e.at, month:e.month, size:e.size }; }))); }catch(e){}
+  }
+  function undoDrop(e){ try{ localStorage.removeItem('wc-undo-'+e.id); }catch(x){} }
+  function undoPush(prevRaw){
+    let prev; try{ prev = JSON.parse(prevRaw); }catch(e){ return; }
+    const d = undoDescribe(prev), now = Date.now(), top = undoList[undoList.length-1];
+    if(!d) return;
+    if(top && !d.big && top.sig === d.sig && now - top.at < UNDO_MERGE_MS){ top.at = now; undoSaveIndex(); return; }  // тот же день/работа — одно изменение
+    const e = { id: now.toString(36)+Math.random().toString(36).slice(2,6), label: d.label, sig: d.sig, at: now, month: d.month, size: prevRaw.length };
+    undoList.push(e);
+    let total = undoList.reduce(function(t, x){ return t + x.size; }, 0);
+    while(undoList.length > 1 && (undoList.length > UNDO_MAX || total > UNDO_BYTES)){ const old = undoList.shift(); total -= old.size; undoDrop(old); }
+    let ok = false;
+    while(!ok){
+      try{ localStorage.setItem('wc-undo-'+e.id, prevRaw); ok = true; }
+      catch(x){ if(undoList.length > 1){ undoDrop(undoList.shift()); } else break; }
+    }
+    if(!ok) e.mem = prevRaw;          // места нет совсем — держим только в памяти до закрытия приложения
+    undoSaveIndex();
+    if(d.big){
+      undoToast = e.label;
+      clearTimeout(undoToastTimer);
+      undoToastTimer = setTimeout(function(){ undoToast = null; softRender(); }, 7000);
+    }
+  }
+  function undoLoad(){
+    state.version = CURRENT_VERSION;
+    undoBase = JSON.stringify(state);
+    try{
+      const list = JSON.parse(localStorage.getItem('wc-undo') || '[]');
+      undoList = Array.isArray(list) ? list.filter(function(e){ return e && e.id && localStorage.getItem('wc-undo-'+e.id) != null; }) : [];
+    }catch(e){ undoList = []; }
+  }
+  function undoAgo(t){
+    const m = Math.round((Date.now() - t) / 60000);
+    if(m < 1) return 'только что';
+    if(m < 60) return m+' мин назад';
+    const d = new Date(t), td = new Date();
+    const hm = pad(d.getHours())+':'+pad(d.getMinutes());
+    return (d.toDateString() === td.toDateString() ? 'сегодня в ' : d.getDate()+' '+MONTHS_GEN[d.getMonth()]+' в ')+hm;
+  }
+  function undoBtnHtml(){
+    if(!undoList.length) return '';
+    return '  <div class="undo-btn" onclick="WC.undo()">↶ Отменить'+(undoList.length > 1 ? '<span class="uc">'+undoList.length+'</span>' : '')+'</div>';
+  }
+  function undoApply(){
+    const e = undoList.pop();
+    if(!e) return;
+    let raw = e.mem;
+    if(raw == null){ try{ raw = localStorage.getItem('wc-undo-'+e.id); }catch(x){} }
+    undoDrop(e); undoSaveIndex();
+    if(raw == null){ showAlert('Это изменение уже нельзя отменить: копия не сохранилась.'); return; }
+    const prev = JSON.parse(raw);
+    state.workplaces = prev.workplaces; state.shifts = prev.shifts; state.payments = prev.payments; state.bonuses = prev.bonuses;
+    normalizeState();
+    state.version = CURRENT_VERSION;
+    undoBase = JSON.stringify(state);
+    undoToast = null; clearTimeout(undoToastTimer);
+    if(e.month){ view.year = e.month[0]; view.month = e.month[1]; }
+    selectedDate = null; editorPickerOpen = false;
+    saveState();
+    showFlash('↶ Отменено: '+e.label);
     render();
   }
 
@@ -1342,6 +1466,7 @@
     clearTimeout(saveTimer); saveTimer = null;
     state.version = CURRENT_VERSION;
     const raw = JSON.stringify(state);
+    if(undoBase != null && raw !== undoBase){ const prevRaw = undoBase; undoBase = raw; try{ undoPush(prevRaw); }catch(e){} }
     // Сохраняем в localStorage СИНХРОННО и в первую очередь — это единственное
     // хранилище, которое реально работает вне артефакта Claude (на GitHub Pages
     // и т.д.), поэтому оно не должно зависеть от облака.
@@ -1498,8 +1623,8 @@
     XLSX.writeFile(wb, filename);
   }
 
-  function askConfirm(message, action, confirmLabel){
-    confirmState = { message, action, alertOnly:false, confirmLabel: confirmLabel || 'Да' };
+  function askConfirm(message, action, confirmLabel, cancelLabel){
+    confirmState = { message, action, alertOnly:false, confirmLabel: confirmLabel || 'Да', cancelLabel: cancelLabel || 'Отмена' };
     render();
   }
   function showAlert(message){
@@ -1705,6 +1830,7 @@
     flashTimer = setTimeout(function(){ flashMsg = null; softRender(); }, 2500);
   }
   function renderUpdateToast(){
+    if(undoToast && !confirmState) return '<div class="update-toast"><span>'+esc(flashMsg || ('Изменено: '+undoToast))+'</span><span class="ut-btn undo" onclick="WC.undoNow()">Отменить</span></div>';
     if(flashMsg) return '<div class="update-toast"><span>'+esc(flashMsg)+'</span></div>';
     if(updateInfo.status==='done') return '<div class="update-toast"><span>✓ Обновлено: '+esc(APP_BUILD)+'</span></div>';
     if(updateInfo.status==='same') return '<div class="update-toast"><span>Новая версия ещё не появилась на сайте — попробуй через минуту</span></div>';
@@ -1765,7 +1891,7 @@
       if(confirmState.alertOnly){
         html += '      <div class="confirm-btn ok" onclick="WC.confirmNo()">Понятно</div>';
       } else {
-        html += '      <div class="confirm-btn cancel" onclick="WC.confirmNo()">Отмена</div>';
+        html += '      <div class="confirm-btn cancel" onclick="WC.confirmNo()">'+esc(confirmState.cancelLabel||'Отмена')+'</div>';
         html += '      <div class="confirm-btn danger" onclick="WC.confirmYes()">'+esc(confirmState.confirmLabel||'Да')+'</div>';
       }
       html += '    </div>';
@@ -1792,6 +1918,7 @@
     let html = '';
     html += '<div class="top">';
     html += '  <div><div class="brand">Табель</div><div class="month-title'+slideCls()+'" style="color:'+seasonColor(m)+';text-shadow:0 0 14px '+seasonColor(m)+'77;">'+MONTHS[m]+' '+y+'</div></div>';
+    html += undoBtnHtml();
     html += '</div>';
 
     html += '<div class="nav-row">';
@@ -1856,6 +1983,7 @@
     let html = '';
     html += '<div class="top">';
     html += '  <div><div class="brand">Табель</div><div class="month-title" style="color:var(--teal);text-shadow:0 0 14px #00E5FF77;">Отчёты</div></div>';
+    html += undoBtnHtml();
     html += '</div>';
 
     html += '<div class="nav-row">';
@@ -2128,6 +2256,7 @@
   function renderPatternTab(){
     let html = '<div class="top">';
     html += '  <div><div class="brand">Табель</div><div class="month-title" style="color:var(--green);text-shadow:0 0 14px #39FF1466;">График</div></div>';
+    html += undoBtnHtml();
     html += '</div>';
     html += renderPatternPanel();
     if(activeWorkplaces().length) html += renderImportCard();   // без работ импорт некуда записать — не показываем
@@ -2137,6 +2266,7 @@
   function renderSettingsTab(){
     let html = '<div class="top">';
     html += '  <div><div class="brand">Табель</div><div class="month-title" style="color:var(--violet);text-shadow:0 0 14px #7B2FFF77;">Настройки</div></div>';
+    html += undoBtnHtml();
     html += '</div>';
     html += renderSettings();
     return html;
@@ -5142,6 +5272,12 @@
       render();
     },
     resetRange(){ rangeStart = null; rangeEnd = null; render(); },
+    undo(){
+      const e = undoList[undoList.length-1];
+      if(!e) return;
+      askConfirm('Отменить последнее изменение?\n'+e.label+' · '+undoAgo(e.at)+(undoList.length > 1 ? '\n\nПосле этого можно отменить ещё '+(undoList.length-1)+'.' : ''), undoApply, 'Отменить', 'Назад');
+    },
+    undoNow(){ undoApply(); },
     confirmYes(){
       const cs = confirmState;
       confirmState = null;
