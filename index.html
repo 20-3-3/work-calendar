@@ -217,6 +217,11 @@
     flex: none;
   }
   .day.dayoff{ background: var(--dayoff-tint); }
+  .day .dots{ display:flex; gap:3px; margin-top:4px; height:6px; }
+  .day .dots .dot{ margin-top:0; }
+  .cal-grid .day .dots{ margin-top:6px; height:7px; }
+  .cal-grid .day .dots .dot{ margin-top:0; }
+  .shift-sep{ height:1px; background: var(--border); margin: 14px 0 12px; }
   .day .bar{
     position:absolute;
     bottom:0; left:0; right:0;
@@ -907,8 +912,8 @@
   // Schema version of the persisted data. Bump this and add a step in migrateState()
   // whenever the saved shape changes — never rename/remove existing fields, only add.
   // This is how future updates avoid wiping out a user's existing shifts/workplaces.
-  const CURRENT_VERSION = 8;
-  const APP_BUILD = 'iOS · 2026-11-30 · v24';
+  const CURRENT_VERSION = 9;
+  const APP_BUILD = 'iOS · 2026-12-01 · v25';
 
   let state = {
     version: CURRENT_VERSION,
@@ -1062,6 +1067,31 @@
     return !!(wp && ((wp.presets && wp.presets.length) || (wp.nightMode && wp.nightMode !== 'none') || wp.breakMode === 'unpaid'));
   }
   // Новая смена по кнопке смены работы: время, обычный перерыв и оплачиваемые часы
+  // ---- Несколько смен в день (v25) ----
+  // Все смены дня по порядку: сама запись дня (первая смена) и её extra. У выходного и пустого дня — [].
+  function dayShifts(s){
+    if(!s || s.dayOff || !s.workplaceId) return [];
+    if(!Array.isArray(s.extra) || !s.extra.length) return [s];
+    const a = [s];
+    for(let i=0;i<s.extra.length;i++){ const x = s.extra[i]; if(x && x.workplaceId) a.push(x); }
+    return a;
+  }
+  // Записать смены дня: первая — в саму запись, остальные — в extra; пустой список — день очищается
+  function setDayShifts(k, list){
+    if(!list.length){ delete state.shifts[k]; return; }
+    const strip = function(x){ const c = Object.assign({}, x); delete c.extra; delete c.dayOff; return c; };
+    const m = strip(list[0]); m.dayOff = false;
+    if(list.length > 1) m.extra = list.slice(1).map(strip);
+    state.shifts[k] = m;
+  }
+  function wpShiftCount(id){
+    let n = 0;
+    Object.keys(state.shifts).forEach(function(k){ dayShifts(state.shifts[k]).forEach(function(x){ if(x.workplaceId === id) n++; }); });
+    return n;
+  }
+  const MAX_DAY_SHIFTS = 4;
+  let extraPick = null;   // окно дня: выбор работы для новой смены ('new') или для смены №si
+
   function shiftFromPreset(wp, pr){
     const sh = { workplaceId: wp.id, from: pr.from, to: pr.to, dayOff: false };
     if(wp.breakMode === 'unpaid') sh.breakMin = wpBreakMin(wp);
@@ -1143,20 +1173,20 @@
       const s = state.shifts[k];
       if(!s) return;
       if(s.dayOff){ totalOff++; return; }
-      if(s.workplaceId){
-        const pay = calcPay(s);
+      dayShifts(s).forEach(function(x){
+        const pay = calcPay(x);
         totalPay += pay;
         totalShifts++;
-        if(wpStats[s.workplaceId]){
-          const swp = getWorkplace(s.workplaceId);
-          const h = shiftHoursOf(s, swp);
-          totalBonus += shiftBonusOf(s, swp);
-          wpStats[s.workplaceId].pay += pay;
-          wpStats[s.workplaceId].days++;
-          wpStats[s.workplaceId].hours += h;
+        if(wpStats[x.workplaceId]){
+          const swp = getWorkplace(x.workplaceId);
+          const h = shiftHoursOf(x, swp);
+          totalBonus += shiftBonusOf(x, swp);
+          wpStats[x.workplaceId].pay += pay;
+          wpStats[x.workplaceId].days++;
+          wpStats[x.workplaceId].hours += h;
           totalHours += h;
         }
-      }
+      });
     });
     // Премия за месяц относится к последнему дню месяца: попадает в период, если в него входит этот день
     Object.keys(state.bonuses || {}).forEach(function(mk){
@@ -1255,6 +1285,11 @@
       // v7 -> v8: до трёх процентов со смены. У работы — salesCount (1–3), salesPercent2, salesPercent3, salesNames (названия KPI), у смены — sales2, sales3.
       // Первый процент и продажи остаются в старых полях (salesPercent, sales); старые данные не меняются.
       v = 8;
+    }
+    if(v < 9){
+      // v8 -> v9: несколько смен в один день. Первая смена дня — как раньше (поля самой записи дня),
+      // остальные — в массиве extra: [{ workplaceId, hours, from, to, breakMin, breakAt, sales…, tips }]. Старые данные не меняются.
+      v = 9;
     }
     parsed.version = v;
     return parsed;
@@ -1508,15 +1543,14 @@
 
   function buildWorkplaceRows(wpId, from, to){
     const wp = getWorkplace(wpId);
-    const keys = Object.keys(state.shifts).filter(k=>{
-      const s = state.shifts[k];
-      if(!s || s.workplaceId !== wpId) return false;
-      if(from && k < from) return false;
-      if(to && k > to) return false;
-      return true;
-    }).sort();
-    const rows = keys.map(k=>{
-      const s = state.shifts[k];
+    const pairs = [];
+    Object.keys(state.shifts).sort().forEach(function(k){
+      if(from && k < from) return;
+      if(to && k > to) return;
+      dayShifts(state.shifts[k]).forEach(function(x){ if(x.workplaceId === wpId) pairs.push([k, x]); });
+    });
+    const rows = pairs.map(function(pr){
+      const k = pr[0], s = pr[1];
       const pay = calcPay(s);
       const r = {
         'Дата': k,
@@ -1955,10 +1989,16 @@
         mark = '<div class="amt mono" style="color:var(--off-accent);text-shadow:0 0 5px var(--off-accent)">вых</div>';
         bar = '<div class="bar" style="background:var(--off-accent);box-shadow:0 0 6px var(--off-accent)"></div>';
       } else if(s && s.workplaceId){
-        const wp = getWorkplace(s.workplaceId);
-        if(wp){
-          bar = '<div class="bar" style="background:'+wp.color+';box-shadow:0 0 6px '+wp.color+'"></div>';
-          mark = '<div class="dot" style="background:'+wp.color+';box-shadow:0 0 6px '+wp.color+'"></div>';
+        const cols = [];
+        dayShifts(s).forEach(function(x){ const w = getWorkplace(x.workplaceId); if(w) cols.push(w.color); });
+        if(cols.length === 1){
+          bar = '<div class="bar" style="background:'+cols[0]+';box-shadow:0 0 6px '+cols[0]+'"></div>';
+          mark = '<div class="dot" style="background:'+cols[0]+';box-shadow:0 0 6px '+cols[0]+'"></div>';
+        } else if(cols.length > 1){
+          // несколько смен: точка на каждую (до трёх), полоска поделена на цвета
+          const step = 100 / cols.length;
+          bar = '<div class="bar" style="background:linear-gradient(90deg,'+cols.map(function(c, i){ return c+' '+(i*step)+'% '+((i+1)*step)+'%'; }).join(',')+');box-shadow:0 0 6px '+cols[0]+'"></div>';
+          mark = '<div class="dots">'+cols.slice(0, 3).map(function(c){ return '<div class="dot" style="background:'+c+';box-shadow:0 0 6px '+c+'"></div>'; }).join('')+'</div>';
         }
       }
       html += '<div class="'+cls+'" onclick="WC.dayTap(\''+k+'\')">';
@@ -2030,12 +2070,11 @@
       const k = dateKey(y,m,d);
       const s = state.shifts[k];
       currentKeys.push(k);
-      if(s && s.workplaceId){
-        const pay = calcPay(s);
-        current.pay += pay;
+      dayShifts(s).forEach(function(x){
+        current.pay += calcPay(x);
         current.shifts += 1;
-        current.hours += shiftHoursOf(s, getWorkplace(s.workplaceId));
-      }
+        current.hours += shiftHoursOf(x, getWorkplace(x.workplaceId));
+      });
       cellIndex++;
       if(cellIndex % 7 === 0 || d === nDays){
         weeks.push(current);
@@ -2151,7 +2190,8 @@
   }
   function editorTipsHtml(s, wp){
     if(!(s.tips > 0)) return '';
-    return 'Чаевые: <span class="v mono" style="color:var(--teal);">'+fmtMoney(s.tips, wp.currency)+'</span> <span style="color:var(--muted);">· на руки за день '+fmtMoney(calcPay(s)+s.tips, wp.currency)+'</span>';
+    const multi = !!selectedDate && dayShifts(state.shifts[selectedDate]).length > 1;   // смен несколько — итог дня ниже, здесь только эта смена
+    return 'Чаевые: <span class="v mono" style="color:var(--teal);">'+fmtMoney(s.tips, wp.currency)+'</span> <span style="color:var(--muted);">· на руки за '+(multi ? 'смену' : 'день')+' '+fmtMoney(calcPay(s)+s.tips, wp.currency)+'</span>';
   }
   // Чаевые за месяц — отдельно от зарплаты: в «Итого за месяц» и «Начислено / Выплачено» не входят
   function renderTipsSection(y, m, ms){
@@ -2159,9 +2199,11 @@
     const per = {}; let total = 0, days = 0, best = 0;
     Object.keys(state.shifts).forEach(function(k){
       if(k < from || k > to) return;
-      const s = state.shifts[k]; if(!s || !(s.tips > 0)) return;
-      const w = getWorkplace(s.workplaceId); if(!w) return;
-      const o = per[w.id] || (per[w.id] = { sum:0, days:0 }); o.sum += s.tips; o.days++; total += s.tips; days++; best = Math.max(best, s.tips);
+      dayShifts(state.shifts[k]).forEach(function(s){
+        if(!(s.tips > 0)) return;
+        const w = getWorkplace(s.workplaceId); if(!w) return;
+        const o = per[w.id] || (per[w.id] = { sum:0, days:0 }); o.sum += s.tips; o.days++; total += s.tips; days++; best = Math.max(best, s.tips);
+      });
     });
     const wps = state.workplaces.filter(function(w){ return (w.tips && !w.archived) || per[w.id]; });
     if(!wps.length) return '';
@@ -2186,15 +2228,16 @@
     const shiftSum = {};
     Object.keys(state.shifts).forEach(function(k){
       if(k < from || k > to) return;
-      const s = state.shifts[k];
-      if(!s || !s.workplaceId || !(s.sales > 0 || s.sales2 > 0 || s.sales3 > 0)) return;
-      const wp = getWorkplace(s.workplaceId);
-      if(!wp || wp.salesMode !== 'shift') return;
-      const cnt = wpSalesCount(wp);
-      if(![0,1,2].some(function(i){ return i < cnt && s[SALES_KEYS[i]] > 0; })) return;
-      const o = shiftSum[wp.id] || (shiftSum[wp.id] = { sales:0, bonus:0, days:0, by:[0,0,0] });
-      for(let i=0;i<cnt;i++){ const sv = s[SALES_KEYS[i]]; if(sv > 0){ o.sales += sv; o.by[i] += sv; } }
-      o.bonus += shiftBonusOf(s, wp); o.days++;
+      dayShifts(state.shifts[k]).forEach(function(s){
+        if(!(s.sales > 0 || s.sales2 > 0 || s.sales3 > 0)) return;
+        const wp = getWorkplace(s.workplaceId);
+        if(!wp || wp.salesMode !== 'shift') return;
+        const cnt = wpSalesCount(wp);
+        if(![0,1,2].some(function(i){ return i < cnt && s[SALES_KEYS[i]] > 0; })) return;
+        const o = shiftSum[wp.id] || (shiftSum[wp.id] = { sales:0, bonus:0, days:0, by:[0,0,0] });
+        for(let i=0;i<cnt;i++){ const sv = s[SALES_KEYS[i]]; if(sv > 0){ o.sales += sv; o.by[i] += sv; } }
+        o.bonus += shiftBonusOf(s, wp); o.days++;
+      });
     });
     const shiftWps = state.workplaces.filter(function(w){ return shiftSum[w.id]; });
     if(!monthWps.length && !shiftWps.length) return '';
@@ -2386,7 +2429,10 @@
   }
   // Удалить работу навсегда: её смены и премии, выплаты остаются в журнале без привязки
   function eraseWorkplace(id){
-    Object.keys(state.shifts).forEach(function(k){ const s = state.shifts[k]; if(s && s.workplaceId === id) delete state.shifts[k]; });
+    Object.keys(state.shifts).forEach(function(k){
+      const list = dayShifts(state.shifts[k]);
+      if(list.some(function(x){ return x.workplaceId === id; })) setDayShifts(k, list.filter(function(x){ return x.workplaceId !== id; }));
+    });
     Object.keys(state.bonuses).forEach(function(mk){
       const row = state.bonuses[mk];
       if(row && row[id]){ delete row[id]; if(!Object.keys(row).length) delete state.bonuses[mk]; }
@@ -2442,19 +2488,20 @@
     return t;
   }
   // Окно дня у работы со временем: кнопки смен (сворачиваются), время «с — до», перерыв
-  function editorTimeHtml(s, ewp, withSales){
+  function editorTimeHtml(s, ewp, withSales, si){
+    const sf = si ? '_'+si : '', ar = si ? ','+si : '';
     const lw = ' style="min-width:64px;"';
-    const tin = function(id, v, which){ return '<input type="time" class="time-in" id="'+id+'" value="'+(v||'')+'" onchange="WC.setShiftTime(\''+which+'\',this.value)">'; };
+    const tin = function(id, v, which){ return '<input type="time" class="time-in" id="'+id+sf+'" value="'+(v||'')+'" onchange="WC.setShiftTime(\''+which+'\',this.value'+ar+')">'; };
     let html = '';
     if(ewp.presets && ewp.presets.length){
-      const cur = presetOfShift(s, ewp), open = editorPresetsOpen;
-      html += '  <div class="hours-row" style="margin-bottom:6px;" onclick="WC.togglePresets()"><label'+lw+'>Смена</label>';
-      html += '<div class="choice'+(open?'':' active')+'" style="flex:none;padding:7px 12px;color:'+ewp.color+(open?'':';background:'+ewp.color+'22;box-shadow:0 0 10px '+ewp.color)+'"><span id="presetCur">'+presetLabelHtml(cur)+'</span> <span style="font-size:11px;opacity:.8;margin-left:4px;">'+(open?'▴':'▾')+'</span></div></div>';
+      const cur = presetOfShift(s, ewp), open = editorPresetsOpen === (si || 0);
+      html += '  <div class="hours-row" style="margin-bottom:6px;" onclick="WC.togglePresets('+(si || 0)+')"><label'+lw+'>Смена</label>';
+      html += '<div class="choice'+(open?'':' active')+'" style="flex:none;padding:7px 12px;color:'+ewp.color+(open?'':';background:'+ewp.color+'22;box-shadow:0 0 10px '+ewp.color)+'"><span id="presetCur'+sf+'">'+presetLabelHtml(cur)+'</span> <span style="font-size:11px;opacity:.8;margin-left:4px;">'+(open?'▴':'▾')+'</span></div></div>';
       if(open){
         html += '  <div class="choice-row" style="margin:0 0 10px;">';
         ewp.presets.forEach(function(pr, i){
           const on = cur === pr;
-          html += '<div class="choice'+(on?' active':'')+'" style="flex:1 1 0;min-width:0;padding:8px 4px;color:'+ewp.color+(on?';background:'+ewp.color+'22;box-shadow:0 0 10px '+ewp.color:'')+'" onclick="WC.pickPreset('+i+')">'+esc(pr.name || 'Смена')+'<div class="mono" style="font-size:11px;font-weight:400;opacity:.8;margin-top:2px;">'+pr.from+'–'+pr.to+'</div></div>';
+          html += '<div class="choice'+(on?' active':'')+'" style="flex:1 1 0;min-width:0;padding:8px 4px;color:'+ewp.color+(on?';background:'+ewp.color+'22;box-shadow:0 0 10px '+ewp.color:'')+'" onclick="WC.pickPreset('+i+ar+')">'+esc(pr.name || 'Смена')+'<div class="mono" style="font-size:11px;font-weight:400;opacity:.8;margin-top:2px;">'+pr.from+'–'+pr.to+'</div></div>';
         });
         html += '  </div>';
       }
@@ -2464,17 +2511,58 @@
     if(ewp.breakMode === 'unpaid' && sp){
       const nm = nightMin(s.from, s.to, ewp);
       const both = ewp.nightMode && ewp.nightMode !== 'none' && nm > 0 && nm < sp;   // выбор нужен, только если в смене есть и день, и ночь
-      html += '  <div class="hours-row"><label'+lw+'>Перерыв</label><input type="text" autocomplete="off" enterkeyhint="done" inputmode="numeric" id="breakInput" placeholder="0" style="width:64px;" value="'+numText(shiftBreakMin(s, ewp))+'" oninput="WC.setShiftBreak(this.value)"><span style="font-size:13px;color:var(--muted);">мин</span>';
+      html += '  <div class="hours-row"><label'+lw+'>Перерыв</label><input type="text" autocomplete="off" enterkeyhint="done" inputmode="numeric" id="breakInput'+sf+'" placeholder="0" style="width:64px;" value="'+numText(shiftBreakMin(s, ewp))+'" oninput="WC.setShiftBreak(this.value'+ar+')"><span style="font-size:13px;color:var(--muted);">мин</span>';
       if(both){
         const at = shiftBreakAt(s, ewp);
-        const seg = function(v, t){ const on = at === v; return '<div class="choice'+(on?' active':'')+'" style="flex:none;min-width:0;padding:7px 12px;color:'+ewp.color+(on?';background:'+ewp.color+'22;box-shadow:0 0 10px '+ewp.color:'')+'" onclick="WC.setBreakAt(\''+v+'\')">'+t+'</div>'; };
+        const seg = function(v, t){ const on = at === v; return '<div class="choice'+(on?' active':'')+'" style="flex:none;min-width:0;padding:7px 12px;color:'+ewp.color+(on?';background:'+ewp.color+'22;box-shadow:0 0 10px '+ewp.color:'')+'" onclick="WC.setBreakAt(\''+v+'\''+ar+')">'+t+'</div>'; };
         html += '<span style="display:flex;gap:6px;margin-left:auto;">'+seg('day','днём')+seg('night','ночью')+'</span>';
       }
       html += '</div>';
     }
-    html += '  <div class="time-sub" id="timeSub">'+timeSubHtml(s, ewp)+'</div>';
+    html += '  <div class="time-sub" id="timeSub'+sf+'">'+timeSubHtml(s, ewp)+'</div>';
     return html;
   }
+
+  // Поля одной смены в окне дня. si — номер смены в дне (0 — первая); у полей второй и следующих смен id с суффиксом _si
+  function editorFieldsHtml(s, ewp, si){
+    const sf = si ? '_'+si : '', ar = si ? ','+si : '';
+    const withSales = !!(ewp && ewp.salesMode === 'shift');
+    let html = '';
+    // Время показываем, если оно включено у работы или уже записано у смены; иначе — как раньше, поле «Часов»
+    if(ewp && (wpUsesTime(ewp) || (s.from && s.to))) html += editorTimeHtml(s, ewp, withSales, si);
+    else html += '  <div class="hours-row"><label'+(withSales?' style="min-width:64px;"':'')+'>Часов</label><input type="text" autocomplete="off" enterkeyhint="done" inputmode="decimal" id="hoursInput'+sf+'" placeholder="'+numText(wpShiftHours(ewp))+'" value="'+numText(s.hours)+'" oninput="WC.setHours(this.value'+ar+')"></div>';
+    if(withSales){
+      const cnt = wpSalesCount(ewp), many = cnt > 1;
+      [0,1,2].slice(0, cnt).forEach(function(i){
+        const pc = ewp[PCT_KEYS[i]];
+        const nm = kpiName(ewp, i);
+        html += '  <div class="hours-row"><label style="min-width:64px;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+(nm ? esc(nm) : 'Продажи'+(many ? ' '+(i+1) : ''))+'</label><input type="text" autocomplete="off" enterkeyhint="done" inputmode="decimal" id="salesInput'+(i ? i+1 : '')+sf+'" placeholder="0" style="width:130px;" value="'+numText(s[SALES_KEYS[i]])+'" oninput="WC.setSales(this.value,'+i+ar+')">'+(many && pc > 0 ? '<span style="font-size:13px;color:var(--muted);">× '+numText(pc)+'%</span>' : (!many && nm && pc > 0 ? '<span style="font-size:13px;color:var(--muted);">× '+numText(pc)+'%</span>' : ''))+'</div>';
+      });
+    }
+    if(ewp && ewp.tips) html += '  <div class="hours-row"><label style="min-width:64px;">Чаевые</label><input type="text" autocomplete="off" enterkeyhint="done" inputmode="decimal" id="tipsInput'+sf+'" placeholder="0" style="width:130px;" value="'+numText(s.tips)+'" oninput="WC.setTips(this.value'+ar+')"></div>';
+    html += '  <div class="preview-pay" id="editorPay'+sf+'">'+editorPayHtml(s)+'</div>';
+    if(ewp && ewp.tips) html += '  <div class="preview-pay" id="editorTips'+sf+'" style="margin-top:4px;'+(s.tips > 0 ? '' : 'display:none;')+'">'+editorTipsHtml(s, ewp)+'</div>';
+    return html;
+  }
+  // Итог дня, если смен несколько
+  function dayTotalHtml(d){
+    const list = dayShifts(d);
+    let pay = 0, h = 0, tips = 0, cur = null;
+    list.forEach(function(x){ const w = getWorkplace(x.workplaceId); if(!cur && w) cur = w.currency; pay += calcPay(x); if(w) h += shiftHoursOf(x, w); if(x.tips > 0) tips += x.tips; });
+    return 'За день: <span class="v mono">'+fmtMoney(pay, cur)+'</span> <span style="color:var(--muted);">· '+list.length+' '+shiftsWord(list.length)+' · '+hoursText(h)+' ч'+(tips > 0 ? ' · <span style="white-space:nowrap">с чаевыми '+fmtMoney(pay + tips, cur)+'</span>' : '')+'</span>';
+  }
+  function refreshDayTotal(){
+    const el = document.getElementById('editorDayTotal');
+    if(el && selectedDate) el.innerHTML = dayTotalHtml(state.shifts[selectedDate]);
+  }
+  // Смена №si выбранного дня (0 или пусто — первая)
+  function shiftAt(si){
+    const d = selectedDate && state.shifts[selectedDate];
+    if(!d) return null;
+    if(!si) return d;
+    return (Array.isArray(d.extra) && d.extra[si-1]) || null;
+  }
+  function sfx(si){ return si ? '_'+si : ''; }
 
   function renderEditor(k){
     if(!k) return '';
@@ -2507,25 +2595,46 @@
       html += '  <div class="choice-row">';
       html += '    <div class="choice active" style="color:'+color+';background:'+bg+';box-shadow:0 0 10px '+color+';flex:none;">'+esc(label)+'</div>';
       html += '    <div class="choice" style="color:var(--muted);flex:none;" onclick="WC.reopenPicker()">Изменить</div>';
+      if(dayShifts(s).length > 1) html += '    <div class="clear-btn" style="margin-left:auto;" onclick="WC.removeShift(0)">Убрать</div>';
       html += '  </div>';
     }
 
     if(s.workplaceId){
-      const ewp = getWorkplace(s.workplaceId), withSales = !!(ewp && ewp.salesMode === 'shift');
-      // Время показываем, если оно включено у работы или уже записано у смены; иначе — как раньше, поле «Часов»
-      if(ewp && (wpUsesTime(ewp) || (s.from && s.to))) html += editorTimeHtml(s, ewp, withSales);
-      else html += '  <div class="hours-row"><label'+(withSales?' style="min-width:64px;"':'')+'>Часов</label><input type="text" autocomplete="off" enterkeyhint="done" inputmode="decimal" id="hoursInput" placeholder="'+numText(wpShiftHours(ewp))+'" value="'+numText(s.hours)+'" oninput="WC.setHours(this.value)"></div>';
-      if(withSales){
-        const cnt = wpSalesCount(ewp), many = cnt > 1;
-        [0,1,2].slice(0, cnt).forEach(function(i){
-          const pc = ewp[PCT_KEYS[i]];
-          const nm = kpiName(ewp, i);
-          html += '  <div class="hours-row"><label style="min-width:64px;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+(nm ? esc(nm) : 'Продажи'+(many ? ' '+(i+1) : ''))+'</label><input type="text" autocomplete="off" enterkeyhint="done" inputmode="decimal" id="salesInput'+(i ? i+1 : '')+'" placeholder="0" style="width:130px;" value="'+numText(s[SALES_KEYS[i]])+'" oninput="WC.setSales(this.value,'+i+')">'+(many && pc > 0 ? '<span style="font-size:13px;color:var(--muted);">× '+numText(pc)+'%</span>' : (!many && nm && pc > 0 ? '<span style="font-size:13px;color:var(--muted);">× '+numText(pc)+'%</span>' : ''))+'</div>';
+      const list = dayShifts(s), multi = list.length > 1;
+      list.forEach(function(sh, si){
+        if(si > 0){
+          const w2 = getWorkplace(sh.workplaceId);
+          html += '  <div class="shift-sep"></div>';
+          html += '  <div class="choice-row" style="align-items:center;">';
+          if(extraPick === si){
+            activeWorkplaces().forEach(function(w){
+              const on = sh.workplaceId === w.id;
+              html += '<div class="choice'+(on?' active':'')+'" style="color:'+w.color+(on?(';background:'+w.color+'22;box-shadow:0 0 10px '+w.color):'')+'" onclick="WC.pickExtra(\''+w.id+'\')">'+esc(w.name)+'</div>';
+            });
+            html += '<div class="choice" style="color:var(--muted);flex:none;" onclick="WC.cancelExtra()">Отмена</div>';
+          } else {
+            const c2 = w2 ? w2.color : 'var(--muted)';
+            html += '<div class="choice active" style="color:'+c2+';background:'+(w2 ? w2.color+'22' : 'transparent')+';box-shadow:0 0 10px '+c2+';flex:none;">'+esc(w2 ? w2.name : '—')+'</div>';
+            html += '<div class="choice" style="color:var(--muted);flex:none;" onclick="WC.reopenExtra('+si+')">Изменить</div>';
+            html += '<div class="clear-btn" style="margin-left:auto;" onclick="WC.removeShift('+si+')">Убрать</div>';
+          }
+          html += '  </div>';
+        }
+        html += editorFieldsHtml(sh, getWorkplace(sh.workplaceId), si);
+      });
+      if(extraPick === 'new'){
+        html += '  <div class="shift-sep"></div>';
+        html += '  <div style="font-size:12px;color:var(--muted);margin-bottom:8px;">Смена '+(list.length+1)+' — где?</div>';
+        html += '  <div class="choice-row">';
+        activeWorkplaces().forEach(function(w){
+          html += '<div class="choice" style="color:'+w.color+'" onclick="WC.pickExtra(\''+w.id+'\')">'+esc(w.name)+'</div>';
         });
+        html += '<div class="choice" style="color:var(--muted);flex:none;" onclick="WC.cancelExtra()">Отмена</div>';
+        html += '  </div>';
+      } else if(list.length < MAX_DAY_SHIFTS && activeWorkplaces().length){
+        html += '  <div class="choice-row" style="margin-top:12px;"><div class="choice" style="color:var(--muted);flex:none;border:1px dashed var(--border);" onclick="WC.addShift()">+ Ещё смена в этот день</div></div>';
       }
-      if(ewp && ewp.tips) html += '  <div class="hours-row"><label style="min-width:64px;">Чаевые</label><input type="text" autocomplete="off" enterkeyhint="done" inputmode="decimal" id="tipsInput" placeholder="0" style="width:130px;" value="'+numText(s.tips)+'" oninput="WC.setTips(this.value)"></div>';
-      html += '  <div class="preview-pay" id="editorPay">'+editorPayHtml(s)+'</div>';
-      if(ewp && ewp.tips) html += '  <div class="preview-pay" id="editorTips" style="margin-top:4px;'+(s.tips > 0 ? '' : 'display:none;')+'">'+editorTipsHtml(s, ewp)+'</div>';
+      if(multi) html += '  <div class="preview-pay" id="editorDayTotal" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);">'+dayTotalHtml(s)+'</div>';
     }
 
     html += '  <div class="editor-actions">';
@@ -2683,7 +2792,7 @@
       html += '  <div style="font-size:11px;color:var(--muted);margin:-4px 0 10px;line-height:1.4;">Отработанные смены и заработок сохранены в календаре и отчётах. Новые смены сюда поставить нельзя.</div>';
       html += '  <div style="display:flex;flex-direction:column;gap:8px;">';
       archived.forEach(w=>{
-        const cnt = Object.keys(state.shifts).filter(k=> state.shifts[k] && state.shifts[k].workplaceId===w.id).length;
+        const cnt = wpShiftCount(w.id);
         html += '    <div class="week-item" style="flex-wrap:wrap;gap:8px;"><span class="wl" style="color:var(--text);flex:1 1 150px;"><span style="display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px;background:'+w.color+';box-shadow:0 0 6px '+w.color+';"></span>'+esc(w.name)+' <span style="color:var(--muted)">· '+cnt+' '+shiftsWord(cnt)+'</span></span><span style="display:flex;gap:14px;flex-shrink:0;"><span class="clear-btn" style="color:var(--teal);" onclick="WC.restoreWorkplace(\''+w.id+'\')">Вернуть</span><span class="clear-btn" onclick="WC.deleteWorkplaceForever(\''+w.id+'\')">Удалить навсегда</span></span></div>';
       });
       html += '  </div>';
@@ -5059,6 +5168,7 @@
           else state.shifts[k] = { workplaceId:p.importWp, hours:(typeof v === 'number' && v > 1) ? v : p.importHours, dayOff:false };
           prevSales.forEach(function(kv){ state.shifts[k][kv[0]] = kv[1]; });
           if(prevTips != null) state.shifts[k].tips = prevTips;
+          if(cur && cur.workplaceId === p.importWp && Array.isArray(cur.extra) && cur.extra.length) state.shifts[k].extra = cur.extra;
           added++;
         } else if(p.importOff === 'off' && !cur){
           state.shifts[k] = { dayOff:true };
@@ -5169,9 +5279,13 @@
     },
     exportAll(){
       const allKeys = Object.keys(state.shifts).filter(k=> (!exportForm.from || k>=exportForm.from) && (!exportForm.to || k<=exportForm.to)).sort();
-      let combinedRows = allKeys.map(k=>{
-        const s = state.shifts[k];
-        if(s.dayOff) return { 'Дата':k, 'Место':'Выходной', 'Часов':'', 'Оплата':0 };
+      let combinedRows = [];
+      allKeys.forEach(function(k){
+        const d = state.shifts[k];
+        if(d && d.dayOff){ combinedRows.push({ 'Дата':k, 'Место':'Выходной', 'Часов':'', 'Оплата':0 }); return; }
+        dayShifts(d).forEach(function(s){ combinedRows.push(exportAllRow(k, s)); });
+      });
+      function exportAllRow(k, s){
         const wp = getWorkplace(s.workplaceId);
         const pay = calcPay(s);
         const r = {
@@ -5187,7 +5301,7 @@
         }
         if(s.tips > 0 && wp && wp.tips) r['Чаевые'] = s.tips;
         return r;
-      });
+      }
       state.workplaces.forEach(function(w){ combinedRows = combinedRows.concat(monthBonusRows(w.id, exportForm.from, exportForm.to, true)); });
       combinedRows.sort(function(a,b){ return a['Дата'] < b['Дата'] ? -1 : (a['Дата'] > b['Дата'] ? 1 : 0); });
       const sheets = [{ name:'Все', rows: combinedRows }];
@@ -5237,10 +5351,18 @@
       let cur = new Date(startD);
       while(cur <= endD){
         const k = dateKey(cur.getFullYear(), cur.getMonth(), cur.getDate());
+        // В дне могут быть смены других работ — их не трогаем: смена этой работы заменяется или добавляется
+        const list = dayShifts(state.shifts[k]);
+        const others = list.filter(function(x){ return x.workplaceId !== patternForm.workplaceId; });
         if(i % cycle < wd){
-          state.shifts[k] = ptPreset ? shiftFromPreset(ptWp, ptPreset) : { workplaceId: patternForm.workplaceId, hours: hoursVal, dayOff:false };
+          const fresh = ptPreset ? shiftFromPreset(ptWp, ptPreset) : { workplaceId: patternForm.workplaceId, hours: hoursVal, dayOff:false };
+          const at = list.findIndex(function(x){ return x.workplaceId === patternForm.workplaceId; });
+          if(at >= 0){ list[at] = fresh; setDayShifts(k, list); }
+          else if(others.length) setDayShifts(k, others.concat([fresh]));
+          else state.shifts[k] = fresh;
         } else {
-          state.shifts[k] = { dayOff:true };
+          if(others.length) setDayShifts(k, others);
+          else state.shifts[k] = { dayOff:true };
         }
         i++;
         cur.setDate(cur.getDate()+1);
@@ -5254,6 +5376,7 @@
     selectDay(k){
       selectedDate = (selectedDate===k) ? null : k;
       editorPickerOpen = false;
+      extraPick = null;
       render();
     },
     dayTap(k){
@@ -5286,6 +5409,31 @@
     },
     confirmNo(){ confirmState = null; render(); },
     reopenPicker(){ editorPickerOpen = true; render(); },
+    addShift(){ extraPick = 'new'; editorPresetsOpen = false; render(); },
+    reopenExtra(si){ extraPick = si; render(); },
+    cancelExtra(){ extraPick = null; render(); },
+    pickExtra(wpId){
+      const d = selectedDate && state.shifts[selectedDate];
+      if(!d || !d.workplaceId) return;
+      const pw = getWorkplace(wpId);
+      const fresh = (pw && pw.presets && pw.presets.length) ? shiftFromPreset(pw, pw.presets[0]) : { workplaceId: wpId, hours: pw ? wpShiftHours(pw) : undefined };
+      delete fresh.dayOff;
+      if(!Array.isArray(d.extra)) d.extra = [];
+      if(extraPick === 'new'){ if(dayShifts(d).length < MAX_DAY_SHIFTS) d.extra.push(fresh); }
+      else if(typeof extraPick === 'number' && d.extra[extraPick-1] && d.extra[extraPick-1].workplaceId !== wpId) d.extra[extraPick-1] = fresh;
+      if(!d.extra.length) delete d.extra;
+      extraPick = null; editorPresetsOpen = false;
+      saveState(); render();
+    },
+    removeShift(si){
+      const d = selectedDate && state.shifts[selectedDate];
+      const list = dayShifts(d);
+      if(list.length < 2 || !list[si]) return;
+      list.splice(si, 1);
+      setDayShifts(selectedDate, list);
+      extraPick = null; editorPresetsOpen = false;
+      saveState(); render();
+    },
     pickWorkplace(wpId){
       if(!selectedDate) return;
       const existing = state.shifts[selectedDate] || {};
@@ -5298,6 +5446,7 @@
       } else {
         ns = { workplaceId: wpId, hours: pw ? wpShiftHours(pw) : undefined, dayOff:false };
       }
+      if(!existing.dayOff && Array.isArray(existing.extra) && existing.extra.length) ns.extra = existing.extra;   // вторые смены дня остаются
       state.shifts[selectedDate] = ns;
       editorPickerOpen = false;
       editorPresetsOpen = false;
@@ -5328,29 +5477,31 @@
         saveState(); render();
       });
     },
-    setTips(v){
+    setTips(v, si){
       if(!selectedDate) return;
-      const s = state.shifts[selectedDate];
+      const s = shiftAt(si);
       if(!s) return;
       const n = parseNum(v);
       if(String(v).trim() === '') delete s.tips;
       else if(isFinite(n)) s.tips = n;
       else return;
-      const el = document.getElementById('editorTips');
+      const el = document.getElementById('editorTips'+sfx(si));
       if(el){ el.innerHTML = editorTipsHtml(s, getWorkplace(s.workplaceId)); el.style.display = s.tips > 0 ? '' : 'none'; }
+      refreshDayTotal();
       scheduleSave();
     },
-    setSales(v, i){
+    setSales(v, i, si){
       if(!selectedDate) return;
-      const s = state.shifts[selectedDate];
+      const s = shiftAt(si);
       if(!s) return;
       const sk = SALES_KEYS[i] || 'sales';
       const n = parseNum(v);
       if(String(v).trim() === '') delete s[sk];
       else if(isFinite(n)) s[sk] = n;
       else return;
-      const pay = document.getElementById('editorPay');
+      const pay = document.getElementById('editorPay'+sfx(si));
       if(pay) pay.innerHTML = editorPayHtml(s);
+      refreshDayTotal();
       scheduleSave();
     },
     editBonus(wpId, key, value){
@@ -5375,24 +5526,25 @@
       deferredRender = true;   // годовая статистика пересчитается, когда клавиатуру закроют
       scheduleSave();
     },
-    setShiftTime(which, v){
+    setShiftTime(which, v, si){
       if(!selectedDate) return;
-      const s = state.shifts[selectedDate];
+      const s = shiftAt(si);
       if(!s) return;
       if(tMin(v) == null) delete s[which]; else s[which] = v;
       const wp = getWorkplace(s.workplaceId);
       if(s.from && s.to && wp && wp.breakMode === 'unpaid' && typeof s.breakMin !== 'number') s.breakMin = wpBreakMin(wp);
       const ph = paidHoursByTime(s.from, s.to, wp, s);
       if(ph != null) s.hours = ph;
-      const sub = document.getElementById('timeSub'); if(sub) sub.innerHTML = timeSubHtml(s, wp);
-      const pay = document.getElementById('editorPay'); if(pay) pay.innerHTML = editorPayHtml(s);
-      const pc = document.getElementById('presetCur'); if(pc) pc.innerHTML = presetLabelHtml(presetOfShift(s, wp));
+      const sub = document.getElementById('timeSub'+sfx(si)); if(sub) sub.innerHTML = timeSubHtml(s, wp);
+      const pay = document.getElementById('editorPay'+sfx(si)); if(pay) pay.innerHTML = editorPayHtml(s);
+      const pc = document.getElementById('presetCur'+sfx(si)); if(pc) pc.innerHTML = presetLabelHtml(presetOfShift(s, wp));
+      refreshDayTotal();
       deferredRender = true;      // перерыв и кнопки смен обновятся, когда закроют колёсико времени
       scheduleSave();
     },
-    pickPreset(i){
+    pickPreset(i, si){
       if(!selectedDate) return;
-      const s = state.shifts[selectedDate], wp = s && getWorkplace(s.workplaceId);
+      const s = shiftAt(si), wp = s && getWorkplace(s.workplaceId);
       if(!wp || !wp.presets[i]) return;
       s.from = wp.presets[i].from; s.to = wp.presets[i].to;
       if(wp.breakMode === 'unpaid' && typeof s.breakMin !== 'number') s.breakMin = wpBreakMin(wp);
@@ -5400,37 +5552,39 @@
       editorPresetsOpen = false;
       saveState(); render();
     },
-    setShiftBreak(v){
+    setShiftBreak(v, si){
       if(!selectedDate) return;
-      const s = state.shifts[selectedDate];
+      const s = shiftAt(si);
       if(!s) return;
       const n = parseNum(v);
       if(String(v).trim() === '') s.breakMin = 0; else if(isFinite(n) && n <= 1440) s.breakMin = n; else return;
       const wp = getWorkplace(s.workplaceId);
       const ph = paidHoursByTime(s.from, s.to, wp, s);
       if(ph != null) s.hours = ph;
-      const sub = document.getElementById('timeSub'); if(sub) sub.innerHTML = timeSubHtml(s, wp);
-      const pay = document.getElementById('editorPay'); if(pay) pay.innerHTML = editorPayHtml(s);
+      const sub = document.getElementById('timeSub'+sfx(si)); if(sub) sub.innerHTML = timeSubHtml(s, wp);
+      const pay = document.getElementById('editorPay'+sfx(si)); if(pay) pay.innerHTML = editorPayHtml(s);
+      refreshDayTotal();
       scheduleSave();
     },
-    setBreakAt(v){
+    setBreakAt(v, si){
       if(!selectedDate) return;
-      const s = state.shifts[selectedDate];
+      const s = shiftAt(si);
       if(!s) return;
       s.breakAt = v === 'night' ? 'night' : 'day';
       saveState(); render();
     },
-    togglePresets(){ editorPresetsOpen = !editorPresetsOpen; render(); },
-    setHours(v){
+    togglePresets(si){ si = si || 0; editorPresetsOpen = editorPresetsOpen === si ? false : si; render(); },
+    setHours(v, si){
       if(!selectedDate) return;
-      const s = state.shifts[selectedDate];
+      const s = shiftAt(si);
       if(!s) return;
       const n = parseNum(v);
       if(String(v).trim() === '') s.hours = undefined;
       else if(isFinite(n)) s.hours = n;
       else return;                      // промежуточный ввод («7,») — ждём следующую цифру
-      const pay = document.getElementById('editorPay');
+      const pay = document.getElementById('editorPay'+sfx(si));
       if(pay) pay.innerHTML = editorPayHtml(s);
+      refreshDayTotal();
       scheduleSave();
     },
     clearDay(){
@@ -5615,7 +5769,7 @@
     removeWorkplace(idx){
       const w = state.workplaces[idx];
       if(!w) return;
-      const used = Object.keys(state.shifts).some(function(k){ return state.shifts[k] && state.shifts[k].workplaceId === w.id; }) ||
+      const used = wpShiftCount(w.id) > 0 ||
                    Object.keys(state.bonuses).some(function(mk){ return state.bonuses[mk] && state.bonuses[mk][w.id]; });
       if(!used){
         askConfirm('Удалить «'+w.name+'»? Смен у этой работы нет.', function(){ eraseWorkplace(w.id); saveState(); render(); }, 'Удалить');
@@ -5630,7 +5784,7 @@
     deleteWorkplaceForever(id){
       const w = getWorkplace(id);
       if(!w) return;
-      const cnt = Object.keys(state.shifts).filter(function(k){ return state.shifts[k] && state.shifts[k].workplaceId === id; }).length;
+      const cnt = wpShiftCount(id);
       askConfirm('Удалить «'+w.name+'» навсегда? '+(cnt ? 'Из календаря и отчётов удалятся все её смены ('+cnt+') и премии. ' : '')+'Записи о выплатах останутся. Отменить это нельзя.', function(){
         eraseWorkplace(id); saveState(); render();
       }, 'Удалить навсегда');
