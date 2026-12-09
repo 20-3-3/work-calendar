@@ -912,8 +912,8 @@
   // Schema version of the persisted data. Bump this and add a step in migrateState()
   // whenever the saved shape changes — never rename/remove existing fields, only add.
   // This is how future updates avoid wiping out a user's existing shifts/workplaces.
-  const CURRENT_VERSION = 9;
-  const APP_BUILD = 'iOS · 2026-12-01 · v25';
+  const CURRENT_VERSION = 10;
+  const APP_BUILD = 'iOS · 2026-12-04 · v26';
 
   let state = {
     version: CURRENT_VERSION,
@@ -997,7 +997,33 @@
       const full = wpShiftHours(wp);
       pay = h === full ? wp.rate : wp.rate * h / full;
     } else pay = h * wp.rate;
-    return pay + nightExtraOf(shift, wp) + shiftBonusOf(shift, wp);
+    return pay + nightExtraOf(shift, wp) + shiftBonusOf(shift, wp) + shiftPremOf(shift, wp);
+  }
+  // ---- Премия (v26) ----
+  // «Со смены»: сумма у каждой смены (shift.prem); новой смене подставляется обычная сумма работы, прошлые смены не меняются.
+  // «За месяц»: сумма за месяц (bonuses[месяц][работа].prem); если не вписана — обычная сумма, начиная с месяца, когда премию
+  // включили (premSince), и только в месяцы, где у работы есть смены.
+  function shiftPremOf(shift, wp){ return (wp && wp.premMode === 'shift' && shift && shift.prem > 0) ? shift.prem : 0; }
+  function withPremDefault(sh, wp){
+    if(sh && wp && wp.premMode === 'shift' && wp.premAmount > 0 && sh.prem == null) sh.prem = wp.premAmount;
+    return sh;
+  }
+  // В каких месяцах у каких работ есть смены: { 'id работы|ГГГГ-ММ': 1 }. Строится один раз на перерисовку
+  // и сбрасывается при каждом сохранении (набор текста в полях смены этот список не меняет).
+  let shiftMonthIdx = null;
+  function shiftMonthIndex(){
+    if(shiftMonthIdx) return shiftMonthIdx;
+    const idx = {};
+    Object.keys(state.shifts).forEach(function(k){ const mk = k.slice(0,7); dayShifts(state.shifts[k]).forEach(function(x){ idx[x.workplaceId+'|'+mk] = 1; }); });
+    return (shiftMonthIdx = idx);
+  }
+  function wpHasShiftsIn(wpId, mk){ return !!shiftMonthIndex()[wpId+'|'+mk]; }
+  function monthPremOf(wp, mk){
+    if(!wp || wp.premMode !== 'month') return 0;
+    const e = state.bonuses[mk] && state.bonuses[mk][wp.id];
+    if(e && typeof e.prem === 'number') return e.prem > 0 ? e.prem : 0;
+    if(wp.premAmount > 0 && wp.premSince && mk >= wp.premSince && wpHasShiftsIn(wp.id, mk)) return wp.premAmount;
+    return 0;
   }
   // ---- Время смены «с … до …» и ночные часы ----
   function tMin(t){ const m = /^(\d{1,2}):(\d{2})$/.exec(t || ''); return m ? (+m[1]) * 60 + (+m[2]) : null; }
@@ -1096,7 +1122,7 @@
     const sh = { workplaceId: wp.id, from: pr.from, to: pr.to, dayOff: false };
     if(wp.breakMode === 'unpaid') sh.breakMin = wpBreakMin(wp);
     sh.hours = paidHoursByTime(sh.from, sh.to, wp, sh);
-    return sh;
+    return withPremDefault(sh, wp);
   }
   function presetOfShift(s, wp){
     return (wp && wp.presets || []).find(function(x){ return s.from === x.from && s.to === x.to; }) || null;
@@ -1161,13 +1187,25 @@
 
   // Часы теперь считаются независимо от типа оплаты — это нужно, чтобы понимать
   // отработанные часы даже там, где платят фиксированно за смену.
+  // Ключи дней с записями в периоде: короткий период (до двух месяцев) перебираем по датам, длинный — по всем записям
+  function rangeKeys(f, t){
+    if(f && t && t >= f){
+      const a = new Date(f+'T12:00:00'), b = new Date(t+'T12:00:00');
+      if((b - a) / 86400000 <= 62){
+        const out = [];
+        for(const d = a; d <= b; d.setDate(d.getDate()+1)){ const k = dateKey(d.getFullYear(), d.getMonth(), d.getDate()); if(state.shifts[k]) out.push(k); }
+        return out;
+      }
+    }
+    return Object.keys(state.shifts);
+  }
   function computeRangeStats(from, to){
     let f = from, t = to;
     if(f && t && t < f){ const tmp=f; f=t; t=tmp; }
     let totalPay=0, totalHours=0, totalShifts=0, totalOff=0, totalBonus=0;
     const wpStats = {};
     state.workplaces.forEach(w=> wpStats[w.id]={pay:0,hours:0,days:0});
-    Object.keys(state.shifts).forEach(k=>{
+    rangeKeys(f, t).forEach(k=>{
       if(f && k<f) return;
       if(t && k>t) return;
       const s = state.shifts[k];
@@ -1180,7 +1218,7 @@
         if(wpStats[x.workplaceId]){
           const swp = getWorkplace(x.workplaceId);
           const h = shiftHoursOf(x, swp);
-          totalBonus += shiftBonusOf(x, swp);
+          totalBonus += shiftBonusOf(x, swp) + shiftPremOf(x, swp);
           wpStats[x.workplaceId].pay += pay;
           wpStats[x.workplaceId].days++;
           wpStats[x.workplaceId].hours += h;
@@ -1202,6 +1240,24 @@
         if(wpStats[wpId]) wpStats[wpId].pay += b;
       });
     });
+    // Премия за месяц — тоже на последний день месяца
+    const premWps = state.workplaces.filter(function(w){ return w.premMode === 'month'; });
+    if(premWps.length){
+      const months = {};
+      Object.keys(state.bonuses || {}).forEach(function(mk){ months[mk] = 1; });
+      Object.keys(shiftMonthIndex()).forEach(function(key){ months[key.slice(key.indexOf('|')+1)] = 1; });
+      Object.keys(months).forEach(function(mk){
+        const last = mk + '-' + pad(daysInMonth(+mk.slice(0,4), +mk.slice(5,7) - 1));
+        if(f && last < f) return;
+        if(t && last > t) return;
+        premWps.forEach(function(w){
+          const b = monthPremOf(w, mk);
+          if(!(b > 0)) return;
+          totalPay += b; totalBonus += b;
+          if(wpStats[w.id]) wpStats[w.id].pay += b;
+        });
+      });
+    }
     return { totalPay, totalHours, totalShifts, totalOff, totalBonus, wpStats, from:f, to:t };
   }
 
@@ -1212,11 +1268,68 @@
   }
 
   // ---- Выплаты (журнал фактически полученных денег) ----
+  // v26: выплата относится к своему периоду «с … по …». Если период захватывает несколько месяцев, в месяц попадает
+  // его доля — пропорционально начисленному в этой части периода (если начислений нет — пропорционально дням).
   function getPaymentsInRange(from, to){
-    return (state.payments||[]).filter(p=> p.periodFrom >= from && p.periodFrom <= to)
+    return (state.payments||[]).filter(p=> (p.periodTo || p.periodFrom) >= from && p.periodFrom <= to)
       .sort((a,b)=> a.periodFrom < b.periodFrom ? -1 : 1);
   }
+  function accruedIn(from, to, wpId){
+    const st = computeRangeStats(from, to);
+    return wpId ? ((st.wpStats[wpId] || {}).pay || 0) : st.totalPay;
+  }
+  function daysBetween(a, b){ return Math.round((new Date(b+'T12:00:00') - new Date(a+'T12:00:00')) / 86400000) + 1; }
+  function paymentShareIn(p, from, to){
+    const pf = p.periodFrom, pt = p.periodTo || p.periodFrom;
+    const a = pf > from ? pf : from, b = pt < to ? pt : to;
+    if(a > b) return 0;
+    if(a === pf && b === pt) return p.amount;
+    const all = accruedIn(pf, pt, p.workplaceId);
+    const part = all > 0 ? accruedIn(a, b, p.workplaceId) / all : daysBetween(a, b) / daysBetween(pf, pt);
+    return p.amount * part;
+  }
+  function paidInRange(from, to){ return getPaymentsInRange(from, to).reduce(function(t, p){ return t + paymentShareIn(p, from, to); }, 0); }
   function paymentsTotal(list){ return list.reduce((s,p)=> s+p.amount, 0); }
+  function periodText(a, b){
+    if(!b || a === b) return fmtDateShort(a);
+    const [ya, ma, da] = a.split('-').map(Number), [yb, mb, db] = b.split('-').map(Number);
+    if(ya === yb && ma === mb) return da+' – '+db+' '+MONTHS_GEN[mb-1]+' '+yb;
+    if(ya === yb) return da+' '+MONTHS_GEN[ma-1]+' – '+db+' '+MONTHS_GEN[mb-1]+' '+yb;
+    return fmtDateShort(a)+' – '+fmtDateShort(b);
+  }
+  // Карточка выплаты: за какой период, сколько начислено за него и сколько выплачено
+  function paymentCardHtml(p, cur){
+    const wp = p.workplaceId ? getWorkplace(p.workplaceId) : null;
+    const acc = accruedIn(p.periodFrom, p.periodTo || p.periodFrom, p.workplaceId);
+    const diff = acc - p.amount;
+    let st;
+    if(Math.abs(diff) < 1) st = '<span style="color:var(--green);">✓ сходится</span>';
+    else if(diff > 0) st = '<span style="color:var(--amber);">недоплата '+fmtMoney(diff, cur)+'</span>';
+    else st = '<span style="color:var(--danger);">переплата '+fmtMoney(-diff, cur)+'</span>';
+    let html = '    <div class="week-item" style="flex-direction:column;align-items:stretch;gap:4px;">';
+    html += '      <div style="display:flex;align-items:center;gap:10px;"><span class="wl" style="color:var(--text);flex:1;min-width:0;">'+'За '+periodText(p.periodFrom, p.periodTo)+'</span><span class="wr" style="color:var(--teal);">'+fmtMoney(p.amount, cur)+'</span><span class="clear-btn" onclick="WC.deletePayment(\''+p.id+'\')">✕</span></div>';
+    html += '      <div style="font-size:12px;color:var(--muted);">'+(wp ? esc(wp.name)+' · ' : '')+'начислено '+fmtMoney(acc, cur)+' · '+st+(p.note ? ' · '+esc(p.note) : '')+'</div>';
+    html += '    </div>';
+    return html;
+  }
+  // Смены месяца, за которые ещё нет выплаты (ни общей, ни по их работе) — по каждой работе отдельно
+  function unpaidInRange(from, to){
+    const pays = getPaymentsInRange(from, to), per = {};
+    rangeKeys(from, to).forEach(function(k){
+      if(k < from || k > to) return;
+      dayShifts(state.shifts[k]).forEach(function(x){
+        const covered = pays.some(function(p){ return k >= p.periodFrom && k <= (p.periodTo || p.periodFrom) && (!p.workplaceId || p.workplaceId === x.workplaceId); });
+        if(covered) return;
+        const pay = calcPay(x);
+        if(!(pay > 0)) return;
+        const o = per[x.workplaceId] || (per[x.workplaceId] = { sum:0, from:k, to:k });
+        o.sum += pay;
+        if(k < o.from) o.from = k;
+        if(k > o.to) o.to = k;
+      });
+    });
+    return state.workplaces.filter(function(w){ return per[w.id]; }).map(function(w){ return Object.assign({ wp: w }, per[w.id]); });
+  }
 
   // Свой выбор даты — всплывающий календарь на нашей же сетке, полностью на русском
   // и без нативных <select>/<input type="date">, которые на iOS: (а) показывают
@@ -1291,6 +1404,11 @@
       // остальные — в массиве extra: [{ workplaceId, hours, from, to, breakMin, breakAt, sales…, tips }]. Старые данные не меняются.
       v = 9;
     }
+    if(v < 10){
+      // v9 -> v10: премия. У работы — premMode ('none' | 'shift' | 'month'), premAmount (обычная сумма), premSince (с какого месяца
+      // считается премия за месяц); у смены — prem (премия за смену); премия за месяц — bonuses[месяц][работа].prem. Старые данные не меняются.
+      v = 10;
+    }
     parsed.version = v;
     return parsed;
   }
@@ -1322,7 +1440,10 @@
       presets: (w && Array.isArray(w.presets)) ? w.presets.filter(function(x){ return x && tMin(x.from) != null && tMin(x.to) != null; })
                  .map(function(x){ return { name: String(x.name || ''), from: x.from, to: x.to }; }) : [],
       breakMode: (w && w.breakMode === 'unpaid') ? 'unpaid' : 'paid',
-      breakMin: (w && typeof w.breakMin === 'number' && w.breakMin >= 0) ? w.breakMin : 0
+      breakMin: (w && typeof w.breakMin === 'number' && w.breakMin >= 0) ? w.breakMin : 0,
+      premMode: (w && (w.premMode === 'shift' || w.premMode === 'month')) ? w.premMode : 'none',
+      premAmount: (w && typeof w.premAmount === 'number' && w.premAmount >= 0) ? w.premAmount : 0,
+      premSince: (w && typeof w.premSince === 'string') ? w.premSince : ''
     }));
     state.workplaces = list;   // список может быть пустым — тогда приложение предложит добавить работу
     state.shifts = (state.shifts && typeof state.shifts === 'object') ? state.shifts : {};
@@ -1420,7 +1541,8 @@
     let prev; try{ prev = JSON.parse(prevRaw); }catch(e){ return; }
     const d = undoDescribe(prev), now = Date.now(), top = undoList[undoList.length-1];
     if(!d) return;
-    if(top && !d.big && top.sig === d.sig && now - top.at < UNDO_MERGE_MS){ top.at = now; undoSaveIndex(); return; }  // тот же день/работа — одно изменение
+    // склеиваем только набор текста в полях одного дня / одной работы / премиальной части; выплаты — всегда отдельные шаги
+    if(top && !d.big && top.sig === d.sig && d.sig !== 'p' && now - top.at < UNDO_MERGE_MS){ top.at = now; undoSaveIndex(); return; }  // тот же день/работа — одно изменение
     const e = { id: now.toString(36)+Math.random().toString(36).slice(2,6), label: d.label, sig: d.sig, at: now, month: d.month, size: prevRaw.length };
     undoList.push(e);
     let total = undoList.reduce(function(t, x){ return t + x.size; }, 0);
@@ -1499,6 +1621,7 @@
 
   async function saveState(){
     clearTimeout(saveTimer); saveTimer = null;
+    shiftMonthIdx = null;
     state.version = CURRENT_VERSION;
     const raw = JSON.stringify(state);
     if(undoBase != null && raw !== undoBase){ const prevRaw = undoBase; undoBase = raw; try{ undoPush(prevRaw); }catch(e){} }
@@ -1564,6 +1687,7 @@
           r[nm ? 'Продажи — '+nm : 'Продажи'+(i ? ' '+(i+1) : '')] = sv > 0 ? sv : '';
         }
       }
+      if(wp && wp.premMode === 'shift') r['Премия'] = s.prem > 0 ? s.prem : '';
       if(wp && wp.tips) r['Чаевые'] = s.tips > 0 ? s.tips : '';
       if(wp && wpUsesTime(wp)){
         r['Время'] = (s.from && s.to) ? s.from+'–'+s.to : '';
@@ -1594,6 +1718,24 @@
       r['Примечание'] = 'Премия за '+MONTHS[mm].toLowerCase()+' '+yy+': '+numText(e.percent)+'%'+(wp.salesFix && e.fix > 0 ? ' сверх фикса '+fmtMoney(e.fix, wp.currency) : '');
       out.push(r);
     });
+    if(wp && wp.premMode === 'month'){
+      const months = {};
+      Object.keys(state.bonuses || {}).forEach(function(mk){ months[mk] = 1; });
+      Object.keys(state.shifts).forEach(function(k){ months[k.slice(0,7)] = 1; });
+      Object.keys(months).sort().forEach(function(mk){
+        const b = monthPremOf(wp, mk);
+        if(!(b > 0)) return;
+        const yy = +mk.slice(0,4), mm = +mk.slice(5,7) - 1;
+        const last = mk + '-' + pad(daysInMonth(yy, mm));
+        if(from && last < from) return;
+        if(to && last > to) return;
+        const r = { 'Дата': last };
+        if(withPlace) r['Место'] = wp.name;
+        r['Часов'] = ''; r['Оплата'] = Math.round(b*100)/100;
+        r['Примечание'] = 'Премия за '+MONTHS[mm].toLowerCase()+' '+yy;
+        out.push(r);
+      });
+    }
     return out;
   }
 
@@ -1730,11 +1872,21 @@
     let html = '<div class="confirm-overlay" onclick="if(event.target===this) WC.cancelPaymentForm()">';
     html += '  <div class="confirm-sheet">';
     html += '    <div class="confirm-msg">Записать выплату</div>';
+    // быстрый выбор периода внутри месяца «с»: 1–15, 16–конец, весь месяц
+    const [fy, fm] = f.periodFrom.split('-').map(Number), lastD = daysInMonth(fy, fm-1);
+    const qp = [[dateKey(fy, fm-1, 1), dateKey(fy, fm-1, 15), '1–15'], [dateKey(fy, fm-1, 16), dateKey(fy, fm-1, lastD), '16–'+lastD], [dateKey(fy, fm-1, 1), dateKey(fy, fm-1, lastD), 'Весь '+MONTHS[fm-1].toLowerCase()]];
+    html += '    <div class="choice-row" style="margin-bottom:10px;">';
+    qp.forEach(function(q){
+      const on = f.periodFrom === q[0] && f.periodTo === q[1];
+      html += '<div class="choice'+(on?' active':'')+'" style="flex:1 1 0;min-width:0;padding:8px 4px;color:var(--teal)'+(on?';background:#00E5FF22;box-shadow:0 0 10px var(--teal)':'')+'" onclick="WC.setPaymentPeriod(\''+q[0]+'\',\''+q[1]+'\')">'+q[2]+'</div>';
+    });
+    html += '    </div>';
     html += '    <div class="rate-row">';
     html += '      <div class="field"><label>С</label><div class="date-trigger" onclick="WC.openDatePicker(\'paymentFrom\')">'+fmtDateShort(f.periodFrom)+'<span style="color:var(--muted);">▾</span></div></div>';
     html += '      <div class="field"><label>По</label><div class="date-trigger" onclick="WC.openDatePicker(\'paymentTo\')">'+fmtDateShort(f.periodTo)+'<span style="color:var(--muted);">▾</span></div></div>';
     html += '    </div>';
     html += '    <div class="field"><label>Сумма</label><input type="text" autocomplete="off" enterkeyhint="done" inputmode="decimal" id="paymentAmount" value="'+esc(f.amount)+'" oninput="WC.editPayment(\'amount\', this.value)"></div>';
+    html += '    <div class="total-sub" style="margin:-4px 0 12px;">Начислено за '+periodText(f.periodFrom, f.periodTo)+(f.workplaceId ? ' ('+esc((getWorkplace(f.workplaceId)||{}).name||'')+')' : '')+': <span class="mono" style="color:var(--text);">'+fmtMoney(accruedIn(f.periodFrom, f.periodTo, f.workplaceId), state.workplaces[0]?.currency)+'</span></div>';
     html += '    <div class="field"><label>Место работы (необязательно)</label><div class="choice-row">';
     html += '      <div class="choice'+(f.workplaceId===''?' active':'')+'" style="color:var(--teal)'+(f.workplaceId===''?';background:#00E5FF22;box-shadow:0 0 10px var(--teal)':'')+'" onclick="WC.setPaymentField(\'workplaceId\',\'\')">Все</div>';
     activeWorkplaces().forEach(w=>{
@@ -1904,6 +2056,7 @@
 
   function render(){
     if(!loaded) return;
+    shiftMonthIdx = null;
     deferredRender = false;
     const app = document.getElementById('app');
 
@@ -2094,7 +2247,7 @@
 
     // payments for the month
     const monthPayments = getPaymentsInRange(monthFrom, monthTo);
-    const paidMonth = paymentsTotal(monthPayments);
+    const paidMonth = paidInRange(monthFrom, monthTo);
     const diffMonth = ms.totalPay - paidMonth;
     html += '<div class="section">';
     html += '  <div class="section-title">Выплаты за месяц</div>';
@@ -2103,16 +2256,19 @@
     html += '    <div class="total-sub">Выплачено: <span class="mono" style="color:var(--teal);">'+fmtMoney(paidMonth, state.workplaces[0]?.currency)+'</span></div>';
     html += '    <div class="total-sub"><span id="msDiffLabel">'+(diffMonth>=0?'Осталось получить: ':'Переплачено: ')+'</span><span class="mono" id="msDiff" style="color:'+(diffMonth>=0?'var(--amber)':'var(--danger)')+';">'+fmtMoney(Math.abs(diffMonth), state.workplaces[0]?.currency)+'</span></div>';
     html += '  </div>';
+    const unpaid = monthPayments.length ? unpaidInRange(monthFrom, monthTo) : [];
     if(monthPayments.length){
       html += '  <div class="week-list" style="margin-top:10px;">';
-      monthPayments.forEach(p=>{
-        const wp = p.workplaceId ? getWorkplace(p.workplaceId) : null;
-        const periodLabel = p.periodFrom===p.periodTo ? fmtDateShort(p.periodFrom) : (fmtDateShort(p.periodFrom)+' – '+fmtDateShort(p.periodTo));
-        html += '    <div class="week-item"><span class="wl">'+(wp?esc(wp.name)+' · ':'')+periodLabel+(p.note?(' · '+esc(p.note)):'')+'</span><div style="display:flex;align-items:center;gap:10px;"><span class="wr">'+fmtMoney(p.amount, state.workplaces[0]?.currency)+'</span><span class="clear-btn" onclick="WC.deletePayment(\''+p.id+'\')">✕</span></div></div>';
+      monthPayments.forEach(function(p){ html += paymentCardHtml(p, state.workplaces[0]?.currency); });
+      unpaid.forEach(function(u){
+        html += '    <div class="week-item" style="flex-direction:column;align-items:stretch;gap:4px;border:1px dashed var(--border);background:transparent;">';
+        html += '      <div style="display:flex;align-items:center;gap:10px;"><span class="wl" style="flex:1;">За '+periodText(u.from, u.to)+'</span><span class="wr" style="color:var(--amber);">'+fmtMoney(u.sum, u.wp.currency)+'</span></div>';
+        html += '      <div style="font-size:12px;color:var(--muted);">'+esc(u.wp.name)+' · выплаты за эти смены ещё не было</div>';
+        html += '    </div>';
       });
       html += '  </div>';
     }
-    html += '  <div class="choice" style="text-align:center;color:var(--teal);box-shadow:none;margin-top:10px;" onclick="WC.openPaymentForm(\''+monthFrom+'\',\''+monthTo+'\')">+ Записать выплату за месяц</div>';
+    html += '  <div class="choice" style="text-align:center;color:var(--teal);box-shadow:none;margin-top:10px;" onclick="WC.openPaymentForm(\''+monthFrom+'\',\''+monthTo+'\')">+ Записать выплату</div>';
     html += '</div>';
 
     // year stats
@@ -2143,8 +2299,7 @@
       html += '    </div>';
     });
     const yearFrom = statsYear+'-01-01', yearTo = statsYear+'-12-31';
-    const yearPayments = getPaymentsInRange(yearFrom, yearTo);
-    const paidYear = paymentsTotal(yearPayments);
+    const paidYear = paidInRange(yearFrom, yearTo);
     const diffYear = ys.totalPay - paidYear;
     html += '    <div class="total-sub" style="margin-top:12px;">Выплачено за год: <span class="mono" style="color:var(--teal);">'+fmtMoney(paidYear, state.workplaces[0]?.currency)+'</span> · '+(diffYear>=0?'осталось: ':'переплата: ')+'<span class="mono" style="color:'+(diffYear>=0?'var(--amber)':'var(--danger)')+';">'+fmtMoney(Math.abs(diffYear), state.workplaces[0]?.currency)+'</span></div>';
     html += '  </div>';
@@ -2197,8 +2352,7 @@
   function renderTipsSection(y, m, ms){
     const from = dateKey(y, m, 1), to = dateKey(y, m, daysInMonth(y, m));
     const per = {}; let total = 0, days = 0, best = 0;
-    Object.keys(state.shifts).forEach(function(k){
-      if(k < from || k > to) return;
+    rangeKeys(from, to).forEach(function(k){
       dayShifts(state.shifts[k]).forEach(function(s){
         if(!(s.tips > 0)) return;
         const w = getWorkplace(s.workplaceId); if(!w) return;
@@ -2226,8 +2380,7 @@
     // работы с процентом «с каждой смены»: сколько продано и сколько премии уже вошло в оплату смен
     const from = dateKey(y, m, 1), to = dateKey(y, m, daysInMonth(y, m));
     const shiftSum = {};
-    Object.keys(state.shifts).forEach(function(k){
-      if(k < from || k > to) return;
+    rangeKeys(from, to).forEach(function(k){
       dayShifts(state.shifts[k]).forEach(function(s){
         if(!(s.sales > 0 || s.sales2 > 0 || s.sales3 > 0)) return;
         const wp = getWorkplace(s.workplaceId);
@@ -2240,7 +2393,17 @@
       });
     });
     const shiftWps = state.workplaces.filter(function(w){ return shiftSum[w.id]; });
-    if(!monthWps.length && !shiftWps.length) return '';
+    const premMonthWps = state.workplaces.filter(function(w){ return w.premMode === 'month' && (!w.archived || monthPremOf(w, mk) > 0); });
+    const premShift = {};
+    rangeKeys(from, to).forEach(function(k){
+      dayShifts(state.shifts[k]).forEach(function(x){
+        const w = getWorkplace(x.workplaceId), p = shiftPremOf(x, w);
+        if(!(p > 0)) return;
+        const o = premShift[w.id] || (premShift[w.id] = { sum:0, n:0 }); o.sum += p; o.n++;
+      });
+    });
+    const premShiftWps = state.workplaces.filter(function(w){ return premShift[w.id]; });
+    if(!monthWps.length && !shiftWps.length && !premMonthWps.length && !premShiftWps.length) return '';
     let html = '<div class="section">';
     html += '  <div class="section-title">Премиальная часть</div>';
     monthWps.forEach(function(w){
@@ -2273,6 +2436,24 @@
       html += '    <div class="total-sub" style="margin-top:10px;">Процент со смен уже входит в оплату этих смен.</div>';
       html += '  </div>';
     }
+    premMonthWps.forEach(function(w){
+      const e = row[w.id], own = e && typeof e.prem === 'number';
+      const val = own ? e.prem : monthPremOf(w, mk);
+      html += '  <div class="summary-card" style="--focus:'+w.color+';margin-bottom:10px;">';
+      html += '    <div class="wp-name" style="display:flex;align-items:center;gap:8px;margin-bottom:10px;"><span class="wp-dot" style="background:'+w.color+';box-shadow:0 0 6px '+w.color+'"></span>'+esc(w.name)+'</div>';
+      html += '    <div class="rate-row"><div class="field"><label>Премия за '+MONTHS[m].toLowerCase()+'</label><input type="text" autocomplete="off" enterkeyhint="done" inputmode="decimal" placeholder="0" id="premMonth-'+w.id+'" value="'+(own || val > 0 ? numText(val) : '')+'" oninput="WC.editPremMonth(\''+w.id+'\',this.value)"></div></div>';
+      html += '    <div class="total-sub">'+(w.premAmount > 0 ? 'Обычная премия — '+fmtMoney(w.premAmount, w.currency)+'. Впиши 0, если в этом месяце её нет.' : 'Впиши премию за этот месяц — она прибавится к итогу.')+'</div>';
+      html += '  </div>';
+    });
+    if(premShiftWps.length){
+      html += '  <div class="summary-card" style="margin-bottom:10px;">';
+      premShiftWps.forEach(function(w, i){
+        const o = premShift[w.id];
+        html += '    <div class="wp-row" style="'+(i?'':'margin-top:0;')+'"><div class="wp-dot" style="background:'+w.color+';box-shadow:0 0 6px '+w.color+'"></div><div class="wp-info"><div class="wp-name">'+esc(w.name)+' <span style="color:var(--muted)">· премия за '+o.n+' '+(o.n % 10 === 1 && o.n % 100 !== 11 ? 'смену' : shiftsWord(o.n))+'</span></div></div><div class="wp-pay">'+fmtMoney(o.sum, w.currency)+'</div></div>';
+      });
+      html += '    <div class="total-sub" style="margin-top:10px;">Премия со смен уже входит в оплату этих смен.</div>';
+      html += '  </div>';
+    }
     html += '</div>';
     return html;
   }
@@ -2290,7 +2471,7 @@
       set('msPay-'+w.id, fmtMoney(t.pay, w.currency));
       const bar = document.getElementById('msBar-'+w.id); if(bar) bar.style.width = (ms.totalPay > 0 ? Math.round(t.pay/ms.totalPay*100) : 0)+'%';
     });
-    const diff = ms.totalPay - paymentsTotal(getPaymentsInRange(from, to));
+    const diff = ms.totalPay - paidInRange(from, to);
     set('msAccrued', fmtMoney(ms.totalPay, cur));
     set('msDiffLabel', diff >= 0 ? 'Осталось получить: ' : 'Переплачено: ');
     const d = document.getElementById('msDiff'); if(d){ d.textContent = fmtMoney(Math.abs(diff), cur); d.style.color = diff >= 0 ? 'var(--amber)' : 'var(--danger)'; }
@@ -2350,6 +2531,16 @@
     } else if(mode === 'month'){
       html += '    <div class="field"><label>Фикс</label><div class="choice-row" style="margin-bottom:6px;">'+wpChoiceHtml('Нет', !w.salesFix, w.color, up('salesFix','false'))+wpChoiceHtml('Есть', !!w.salesFix, w.color, up('salesFix','true'))+'</div></div>';
       html += '    <div style="font-size:11px;color:var(--muted);line-height:1.4;margin:-2px 0 10px;">Процент'+(w.salesFix?', фикс':'')+' и продажи за месяц вписываются в «Отчётах» — блок «Премиальная часть». '+(w.salesFix?'Премия = (продажи − фикс) × процент.':'Премия = продажи × процент.')+'</div>';
+    }
+    const pm = w.premMode || 'none';
+    html += '    <div class="field"><label>Премия</label><div class="choice-row" style="margin-bottom:6px;">';
+    SALES_MODES.forEach(function(m){ html += wpChoiceHtml(m[1], pm===m[0], w.color, up('premMode', "\'"+m[0]+"\'")); });
+    html += '    </div></div>';
+    if(pm !== 'none'){
+      html += '    <div class="rate-row"><div class="field"><label>'+(pm === 'shift' ? 'Обычная премия за смену' : 'Обычная премия за месяц')+'</label><input type="text" autocomplete="off" enterkeyhint="done" inputmode="decimal" placeholder="0" id="wpPremInput'+ref+'" value="'+(w.premAmount > 0 ? numText(w.premAmount) : '')+'" oninput="'+ed('premAmount')+'"></div></div>';
+      html += '    <div style="font-size:11px;color:var(--muted);line-height:1.4;margin:-2px 0 10px;">'+(pm === 'shift'
+        ? 'Подставится в каждую новую смену — в окне дня её можно поменять. Прошлые смены не меняются.'
+        : 'Прибавится к итогу каждого месяца, где есть смены. Сумму за конкретный месяц можно поменять в «Отчётах» — блок «Премиальная часть».')+'</div>';
     }
     html += '    <div class="field"><label>Чаевые</label><div class="choice-row" style="margin-bottom:6px;">'+wpChoiceHtml('Нет', !w.tips, w.color, up('tips','false'))+wpChoiceHtml('Есть', !!w.tips, w.color, up('tips','true'))+'</div></div>';
     if(w.tips) html += '    <div style="font-size:11px;color:var(--muted);line-height:1.4;margin:-2px 0 10px;">Чаевые за смену вписываются в календаре — в окне дня. В отчётах они считаются отдельно от зарплаты.</div>';
@@ -2470,6 +2661,8 @@
       const h = shiftHoursOf(s, wp), full = wpShiftHours(wp), b = shiftBonusOf(s, wp), nh = nightHoursOf(s, wp), ne = nightExtraOf(s, wp);
       html += ' <span style="color:var(--muted);">· '+hoursText(h)+' ч × '+fmtMoney(wpHourRate(wp), wp.currency)+'/ч'+(h < full ? ' (смена '+numText(full)+' ч)' : '');
       if(ne > 0) html += ' + ночные '+hoursText(nh)+' ч × '+fmtMoney(nightHourExtra(wp), wp.currency)+' = '+fmtMoney(ne, wp.currency);
+      const pr = shiftPremOf(s, wp);
+      if(pr > 0) html += ' + <span style="white-space:nowrap">премия '+fmtMoney(pr, wp.currency)+'</span>';
       if(b > 0) shiftBonusParts(s, wp).forEach(function(p){ html += ' + <span style="white-space:nowrap">'+(p.name ? esc(p.name)+' '+numText(p.pct)+'% ' : numText(p.pct)+'% с продаж ')+fmtMoney(p.bonus, wp.currency)+'</span>'; });
       html += '</span>';
     }
@@ -2539,6 +2732,7 @@
         html += '  <div class="hours-row"><label style="min-width:64px;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+(nm ? esc(nm) : 'Продажи'+(many ? ' '+(i+1) : ''))+'</label><input type="text" autocomplete="off" enterkeyhint="done" inputmode="decimal" id="salesInput'+(i ? i+1 : '')+sf+'" placeholder="0" style="width:130px;" value="'+numText(s[SALES_KEYS[i]])+'" oninput="WC.setSales(this.value,'+i+ar+')">'+(many && pc > 0 ? '<span style="font-size:13px;color:var(--muted);">× '+numText(pc)+'%</span>' : (!many && nm && pc > 0 ? '<span style="font-size:13px;color:var(--muted);">× '+numText(pc)+'%</span>' : ''))+'</div>';
       });
     }
+    if(ewp && ewp.premMode === 'shift') html += '  <div class="hours-row"><label style="min-width:64px;">Премия</label><input type="text" autocomplete="off" enterkeyhint="done" inputmode="decimal" id="premInput'+sf+'" placeholder="0" style="width:130px;" value="'+numText(s.prem)+'" oninput="WC.setPrem(this.value'+ar+')"></div>';
     if(ewp && ewp.tips) html += '  <div class="hours-row"><label style="min-width:64px;">Чаевые</label><input type="text" autocomplete="off" enterkeyhint="done" inputmode="decimal" id="tipsInput'+sf+'" placeholder="0" style="width:130px;" value="'+numText(s.tips)+'" oninput="WC.setTips(this.value'+ar+')"></div>';
     html += '  <div class="preview-pay" id="editorPay'+sf+'">'+editorPayHtml(s)+'</div>';
     if(ewp && ewp.tips) html += '  <div class="preview-pay" id="editorTips'+sf+'" style="margin-top:4px;'+(s.tips > 0 ? '' : 'display:none;')+'">'+editorTipsHtml(s, ewp)+'</div>';
@@ -5165,7 +5359,7 @@
           const prevTips = (cur && cur.workplaceId === p.importWp && cur.tips != null) ? cur.tips : null;
           const iwp = getWorkplace(p.importWp);
           if(!(typeof v === 'number' && v > 1) && iwp && iwp.presets && iwp.presets.length) state.shifts[k] = shiftFromPreset(iwp, iwp.presets[0]);
-          else state.shifts[k] = { workplaceId:p.importWp, hours:(typeof v === 'number' && v > 1) ? v : p.importHours, dayOff:false };
+          else state.shifts[k] = withPremDefault({ workplaceId:p.importWp, hours:(typeof v === 'number' && v > 1) ? v : p.importHours, dayOff:false }, iwp);
           prevSales.forEach(function(kv){ state.shifts[k][kv[0]] = kv[1]; });
           if(prevTips != null) state.shifts[k].tips = prevTips;
           if(cur && cur.workplaceId === p.importWp && Array.isArray(cur.extra) && cur.extra.length) state.shifts[k].extra = cur.extra;
@@ -5247,6 +5441,7 @@
       render();
     },
     cancelPaymentForm(){ paymentFormState = null; render(); },
+    setPaymentPeriod(a, b){ if(!paymentFormState) return; paymentFormState.periodFrom = a; paymentFormState.periodTo = b; render(); },
     setPaymentField(key, value){ if(!paymentFormState) return; paymentFormState[key] = value; render(); },
     editPayment(key, value){ if(paymentFormState) paymentFormState[key] = value; },
     savePayment(){
@@ -5299,6 +5494,7 @@
           if(s.sales2 > 0 && wpSalesCount(wp) >= 2) r['Продажи 2'] = s.sales2;
           if(s.sales3 > 0 && wpSalesCount(wp) >= 3) r['Продажи 3'] = s.sales3;
         }
+        if(s.prem > 0 && wp && wp.premMode === 'shift') r['Премия'] = s.prem;
         if(s.tips > 0 && wp && wp.tips) r['Чаевые'] = s.tips;
         return r;
       }
@@ -5355,7 +5551,7 @@
         const list = dayShifts(state.shifts[k]);
         const others = list.filter(function(x){ return x.workplaceId !== patternForm.workplaceId; });
         if(i % cycle < wd){
-          const fresh = ptPreset ? shiftFromPreset(ptWp, ptPreset) : { workplaceId: patternForm.workplaceId, hours: hoursVal, dayOff:false };
+          const fresh = ptPreset ? shiftFromPreset(ptWp, ptPreset) : withPremDefault({ workplaceId: patternForm.workplaceId, hours: hoursVal, dayOff:false }, ptWp);
           const at = list.findIndex(function(x){ return x.workplaceId === patternForm.workplaceId; });
           if(at >= 0){ list[at] = fresh; setDayShifts(k, list); }
           else if(others.length) setDayShifts(k, others.concat([fresh]));
@@ -5416,7 +5612,7 @@
       const d = selectedDate && state.shifts[selectedDate];
       if(!d || !d.workplaceId) return;
       const pw = getWorkplace(wpId);
-      const fresh = (pw && pw.presets && pw.presets.length) ? shiftFromPreset(pw, pw.presets[0]) : { workplaceId: wpId, hours: pw ? wpShiftHours(pw) : undefined };
+      const fresh = (pw && pw.presets && pw.presets.length) ? shiftFromPreset(pw, pw.presets[0]) : withPremDefault({ workplaceId: wpId, hours: pw ? wpShiftHours(pw) : undefined }, pw);
       delete fresh.dayOff;
       if(!Array.isArray(d.extra)) d.extra = [];
       if(extraPick === 'new'){ if(dayShifts(d).length < MAX_DAY_SHIFTS) d.extra.push(fresh); }
@@ -5444,7 +5640,7 @@
       } else if(pw && pw.presets && pw.presets.length){
         ns = shiftFromPreset(pw, pw.presets[0]);
       } else {
-        ns = { workplaceId: wpId, hours: pw ? wpShiftHours(pw) : undefined, dayOff:false };
+        ns = withPremDefault({ workplaceId: wpId, hours: pw ? wpShiftHours(pw) : undefined, dayOff:false }, pw);
       }
       if(!existing.dayOff && Array.isArray(existing.extra) && existing.extra.length) ns.extra = existing.extra;   // вторые смены дня остаются
       state.shifts[selectedDate] = ns;
@@ -5488,6 +5684,37 @@
       const el = document.getElementById('editorTips'+sfx(si));
       if(el){ el.innerHTML = editorTipsHtml(s, getWorkplace(s.workplaceId)); el.style.display = s.tips > 0 ? '' : 'none'; }
       refreshDayTotal();
+      scheduleSave();
+    },
+    setPrem(v, si){
+      if(!selectedDate) return;
+      const s = shiftAt(si);
+      if(!s) return;
+      const n = parseNum(v);
+      if(String(v).trim() === '') s.prem = 0;
+      else if(isFinite(n)) s.prem = n;
+      else return;
+      const pay = document.getElementById('editorPay'+sfx(si));
+      if(pay) pay.innerHTML = editorPayHtml(s);
+      refreshDayTotal();
+      scheduleSave();
+    },
+    editPremMonth(wpId, value){
+      const w = getWorkplace(wpId);
+      if(!w) return;
+      const n = parseNum(value);
+      const mk = monthKeyOf(view.year, view.month);
+      const row = state.bonuses[mk] || (state.bonuses[mk] = {});
+      if(!row[wpId]){
+        const d = bonusDefaults(wpId, mk); row[wpId] = {};
+        if(d.percent !== '') row[wpId].percent = d.percent;
+        if(d.fix !== '') row[wpId].fix = d.fix;
+      }
+      if(String(value).trim() === '') delete row[wpId].prem;
+      else if(isFinite(n)) row[wpId].prem = n;
+      else return;
+      refreshMonthSummary();
+      deferredRender = true;
       scheduleSave();
     },
     setSales(v, i, si){
@@ -5605,6 +5832,14 @@
         if(!isNew) scheduleSave();
         return;
       }
+      if(key === 'premAmount'){
+        const n = parseNum(value);
+        if(String(value).trim() === '') w.premAmount = 0;
+        else if(isFinite(n)) w.premAmount = n;
+        else return;
+        if(!isNew){ deferredRender = true; scheduleSave(); }
+        return;
+      }
       if(key === 'nightValue' || key === 'breakMin'){
         const n = parseNum(value);
         if(String(value).trim() === '') w[key] = 0;
@@ -5693,6 +5928,7 @@
       if(!w) return;
       if(key==='rate') w.rate = parseFloat(value)||0;
       else w[key] = value;
+      if(key === 'premMode' && value === 'month' && !w.premSince) w.premSince = monthKeyOf(new Date().getFullYear(), new Date().getMonth());
       if(key === 'breakMode') syncShiftHours(w);
       if(!isNew) saveState();
       render();
@@ -5743,7 +5979,7 @@
       const used = activeWorkplaces().map(function(w){ return w.color; });
       const color = SWATCH_COLORS.find(function(c){ return used.indexOf(c) < 0; }) || SWATCH_COLORS[0];
       const any = state.workplaces[0];
-      newWpForm = { name:'', color: color, payType:'daily', rate:0, currency: any && any.currency ? any.currency : '₽', shiftHours: 8, salesMode:'none', salesCount:1, salesNames:['', '', ''], salesPercent:0, salesPercent2:0, salesPercent3:0, salesFix:false, tips:false,
+      newWpForm = { name:'', color: color, payType:'daily', rate:0, currency: any && any.currency ? any.currency : '₽', shiftHours: 8, salesMode:'none', premMode:'none', premAmount:0, premSince:'', salesCount:1, salesNames:['', '', ''], salesPercent:0, salesPercent2:0, salesPercent3:0, salesFix:false, tips:false,
                     presets: [], nightMode:'none', nightValue:0, nightFrom:'22:00', nightTo:'06:00', breakMode:'paid', breakMin:0 };
       render();
     },
@@ -5754,7 +5990,7 @@
       if(activeWorkplaces().length >= 10){ showAlert('Максимум 10 текущих мест работы.'); return; }
       const name = String(f.name || '').trim() || ('Работа '+(activeWorkplaces().length+1));
       const w = { id:'w'+Date.now(), name:name, color:f.color, payType:f.payType==='hourly'?'hourly':'daily', rate:f.rate||0, currency:String(f.currency||'').trim()||'₽',
-                  archived:false, shiftHours:f.shiftHours>0?f.shiftHours:8, salesMode:f.salesMode||'none', salesCount:wpSalesCount(f), salesNames:(f.salesNames||['', '', '']).map(function(x){ return String(x||'').trim(); }), salesPercent:f.salesPercent||0, salesPercent2:f.salesPercent2||0, salesPercent3:f.salesPercent3||0, salesFix:!!f.salesFix, tips:!!f.tips,
+                  archived:false, shiftHours:f.shiftHours>0?f.shiftHours:8, salesMode:f.salesMode||'none', premMode:f.premMode||'none', premAmount:f.premAmount||0, premSince:f.premSince||'', salesCount:wpSalesCount(f), salesNames:(f.salesNames||['', '', '']).map(function(x){ return String(x||'').trim(); }), salesPercent:f.salesPercent||0, salesPercent2:f.salesPercent2||0, salesPercent3:f.salesPercent3||0, salesFix:!!f.salesFix, tips:!!f.tips,
                   presets:(f.presets||[]).map(function(x){ return { name:x.name, from:x.from, to:x.to }; }),
                   nightMode:f.nightMode||'none', nightValue:f.nightValue||0, nightFrom:f.nightFrom||'22:00', nightTo:f.nightTo||'06:00',
                   breakMode:f.breakMode==='unpaid'?'unpaid':'paid', breakMin:f.breakMin||0 };
