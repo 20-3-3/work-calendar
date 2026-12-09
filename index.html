@@ -221,6 +221,9 @@
   .day .dots .dot{ margin-top:0; }
   .cal-grid .day .dots{ margin-top:6px; height:7px; }
   .cal-grid .day .dots .dot{ margin-top:0; }
+  .cust-toggle{ font-size:13px; color: var(--muted); cursor:pointer; padding: 6px 0 8px; }
+  .cust-toggle.on{ color: var(--amber); }
+  .cust-box{ border: 1px dashed var(--border); border-radius: 12px; padding: 10px 12px 4px; margin: 0 0 10px; }
   .shift-sep{ height:1px; background: var(--border); margin: 14px 0 12px; }
   .day .bar{
     position:absolute;
@@ -912,8 +915,8 @@
   // Schema version of the persisted data. Bump this and add a step in migrateState()
   // whenever the saved shape changes — never rename/remove existing fields, only add.
   // This is how future updates avoid wiping out a user's existing shifts/workplaces.
-  const CURRENT_VERSION = 10;
-  const APP_BUILD = 'iOS · 2026-12-04 · v26';
+  const CURRENT_VERSION = 11;
+  const APP_BUILD = 'iOS · 2026-12-10 · v27';
 
   let state = {
     version: CURRENT_VERSION,
@@ -982,6 +985,11 @@
   // Смена оплачивается по фактическим часам: ушёл раньше — в календаре меньше часов, сумма меньше.
   function wpShiftHours(wp){ const h = wp && wp.shiftHours; return (typeof h === 'number' && h > 0) ? h : 8; }
   function wpHourRate(wp){ return wp.payType === 'daily' ? wp.rate / wpShiftHours(wp) : wp.rate; }
+  // ---- Своя ставка и процент у отдельной смены (v27) ----
+  function shiftHourRate(s, wp){ return (s && s.rateH > 0) ? s.rateH : wpHourRate(wp); }
+  function shiftPctOf(s, wp, i){ const v = s && s['pct'+(i+1)]; return (typeof v === 'number' && v >= 0) ? v : (wp[PCT_KEYS[i]] || 0); }
+  function shiftHasCustom(s){ return !!(s && (s.rateH > 0 || typeof s.pct1 === 'number' || typeof s.pct2 === 'number' || typeof s.pct3 === 'number')); }
+  let customOpen = false;   // окно дня: у какой смены раскрыт блок «только для этой смены» (номер смены или false)
   function wpShiftPay(wp){ return wp.payType === 'daily' ? wp.rate : wp.rate * wpShiftHours(wp); }
   // Часы смены: если не указаны — полная смена этой работы
   function shiftHoursOf(shift, wp){
@@ -997,6 +1005,7 @@
       const full = wpShiftHours(wp);
       pay = h === full ? wp.rate : wp.rate * h / full;
     } else pay = h * wp.rate;
+    if(shift.rateH > 0) pay = h * shift.rateH;   // своя ставка у этой смены
     return pay + nightExtraOf(shift, wp) + shiftBonusOf(shift, wp) + shiftPremOf(shift, wp);
   }
   // ---- Премия (v26) ----
@@ -1076,13 +1085,13 @@
     return (n - fromNight) / 60;
   }
   // Доплата за один ночной час: процент от часовой ставки или фиксированная сумма
-  function nightHourExtra(wp){
+  function nightHourExtra(wp, shift){
     if(!wp || !(wp.nightValue > 0)) return 0;
-    if(wp.nightMode === 'percent') return wpHourRate(wp) * wp.nightValue / 100;
+    if(wp.nightMode === 'percent') return shiftHourRate(shift, wp) * wp.nightValue / 100;
     if(wp.nightMode === 'fixed') return wp.nightValue;
     return 0;
   }
-  function nightExtraOf(shift, wp){ return nightHoursOf(shift, wp) * nightHourExtra(wp); }
+  function nightExtraOf(shift, wp){ return nightHoursOf(shift, wp) * nightHourExtra(wp, shift); }
   function nightHintText(w){
     const ex = nightHourExtra(w);
     return 'Каждый час смены с '+(w.nightFrom||'22:00')+' до '+(w.nightTo||'06:00')+' стоит '+(ex > 0 ? fmtMoney(wpHourRate(w) + ex, w.currency)+' вместо '+fmtMoney(wpHourRate(w), w.currency) : 'дороже обычного')+'. Считается по времени смены в календаре.';
@@ -1149,7 +1158,7 @@
     if(!wp || wp.salesMode !== 'shift' || !shift) return [];
     const out = [], cnt = wpSalesCount(wp);
     for(let i=0;i<cnt;i++){
-      const sv = shift[SALES_KEYS[i]], pc = wp[PCT_KEYS[i]];
+      const sv = shift[SALES_KEYS[i]], pc = shiftPctOf(shift, wp, i);
       if(sv > 0 && pc > 0) out.push({ i:i, sales:sv, pct:pc, bonus: sv * pc / 100, name: kpiName(wp, i) });
     }
     return out;
@@ -1158,7 +1167,7 @@
     if(!wp || wp.salesMode !== 'shift' || !shift) return 0;
     let b = 0;
     const cnt = wpSalesCount(wp);
-    for(let i=0;i<cnt;i++){ const sv = shift[SALES_KEYS[i]], pc = wp[PCT_KEYS[i]]; if(sv > 0 && pc > 0) b += sv * pc / 100; }
+    for(let i=0;i<cnt;i++){ const sv = shift[SALES_KEYS[i]], pc = shiftPctOf(shift, wp, i); if(sv > 0 && pc > 0) b += sv * pc / 100; }
     return b;
   }
   // Премия за месяц: (продажи − фикс) × процент; продажи меньше фикса — премии нет
@@ -1409,6 +1418,11 @@
       // считается премия за месяц); у смены — prem (премия за смену); премия за месяц — bonuses[месяц][работа].prem. Старые данные не меняются.
       v = 10;
     }
+    if(v < 11){
+      // v10 -> v11: своя ставка и процент у отдельной смены. У смены — rateH (оплата за час только для неё),
+      // pct1, pct2, pct3 (процент KPI только для неё). Нет полей — как в настройках работы. Старые данные не меняются.
+      v = 11;
+    }
     parsed.version = v;
     return parsed;
   }
@@ -1537,12 +1551,13 @@
     try{ localStorage.setItem('wc-undo', JSON.stringify(undoList.map(function(e){ return { id:e.id, label:e.label, sig:e.sig, at:e.at, month:e.month, size:e.size }; }))); }catch(e){}
   }
   function undoDrop(e){ try{ localStorage.removeItem('wc-undo-'+e.id); }catch(x){} }
-  function undoPush(prevRaw){
+  function undoPush(prevRaw, fromTyping){
     let prev; try{ prev = JSON.parse(prevRaw); }catch(e){ return; }
     const d = undoDescribe(prev), now = Date.now(), top = undoList[undoList.length-1];
     if(!d) return;
-    // склеиваем только набор текста в полях одного дня / одной работы / премиальной части; выплаты — всегда отдельные шаги
-    if(top && !d.big && top.sig === d.sig && d.sig !== 'p' && now - top.at < UNDO_MERGE_MS){ top.at = now; undoSaveIndex(); return; }  // тот же день/работа — одно изменение
+    // склеиваем только набор текста (с предыдущим шагом того же дня / работы / премиальной части);
+    // нажатие кнопки — всегда отдельный шаг, выплаты — тоже
+    if(fromTyping && top && !d.big && top.sig === d.sig && d.sig !== 'p' && now - top.at < UNDO_MERGE_MS){ top.at = now; undoSaveIndex(); return; }  // тот же день/работа — одно изменение
     const e = { id: now.toString(36)+Math.random().toString(36).slice(2,6), label: d.label, sig: d.sig, at: now, month: d.month, size: prevRaw.length };
     undoList.push(e);
     let total = undoList.reduce(function(t, x){ return t + x.size; }, 0);
@@ -1605,9 +1620,9 @@
   let saveTimer = null;
   function scheduleSave(){
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(function(){ saveTimer = null; saveState(); }, 400);
+    saveTimer = setTimeout(function(){ saveTimer = null; saveState(true); }, 400);
   }
-  function flushSave(){ if(saveTimer){ clearTimeout(saveTimer); saveTimer = null; saveState(); } }
+  function flushSave(){ if(saveTimer){ clearTimeout(saveTimer); saveTimer = null; saveState(true); } }
   document.addEventListener('visibilitychange', function(){ if(document.visibilityState === 'hidden') flushSave(); });
   window.addEventListener('pagehide', flushSave);
 
@@ -1619,12 +1634,13 @@
   }
   function numText(n){ return (n == null || n === '' || !isFinite(n)) ? '' : String(n).replace('.', ','); }
 
-  async function saveState(){
+  // fromTyping — сохранение после набора текста (scheduleSave); нажатия кнопок сохраняют без него
+  async function saveState(fromTyping){
     clearTimeout(saveTimer); saveTimer = null;
     shiftMonthIdx = null;
     state.version = CURRENT_VERSION;
     const raw = JSON.stringify(state);
-    if(undoBase != null && raw !== undoBase){ const prevRaw = undoBase; undoBase = raw; try{ undoPush(prevRaw); }catch(e){} }
+    if(undoBase != null && raw !== undoBase){ const prevRaw = undoBase; undoBase = raw; try{ undoPush(prevRaw, fromTyping === true); }catch(e){} }
     // Сохраняем в localStorage СИНХРОННО и в первую очередь — это единственное
     // хранилище, которое реально работает вне артефакта Claude (на GitHub Pages
     // и т.д.), поэтому оно не должно зависеть от облака.
@@ -1687,6 +1703,7 @@
           r[nm ? 'Продажи — '+nm : 'Продажи'+(i ? ' '+(i+1) : '')] = sv > 0 ? sv : '';
         }
       }
+      if(s.rateH > 0) r['Своя ставка, за час'] = s.rateH;
       if(wp && wp.premMode === 'shift') r['Премия'] = s.prem > 0 ? s.prem : '';
       if(wp && wp.tips) r['Чаевые'] = s.tips > 0 ? s.tips : '';
       if(wp && wpUsesTime(wp)){
@@ -2387,8 +2404,8 @@
         if(!wp || wp.salesMode !== 'shift') return;
         const cnt = wpSalesCount(wp);
         if(![0,1,2].some(function(i){ return i < cnt && s[SALES_KEYS[i]] > 0; })) return;
-        const o = shiftSum[wp.id] || (shiftSum[wp.id] = { sales:0, bonus:0, days:0, by:[0,0,0] });
-        for(let i=0;i<cnt;i++){ const sv = s[SALES_KEYS[i]]; if(sv > 0){ o.sales += sv; o.by[i] += sv; } }
+        const o = shiftSum[wp.id] || (shiftSum[wp.id] = { sales:0, bonus:0, days:0, by:[0,0,0], pc:[{},{},{}] });
+        for(let i=0;i<cnt;i++){ const sv = s[SALES_KEYS[i]]; if(sv > 0){ o.sales += sv; o.by[i] += sv; o.pc[i][shiftPctOf(s, wp, i)] = 1; } }
         o.bonus += shiftBonusOf(s, wp); o.days++;
       });
     });
@@ -2429,8 +2446,9 @@
         const o = shiftSum[w.id];
         const used = [0,1,2].filter(function(j){ return o.by[j] > 0; });
         const named = used.some(function(j){ return kpiName(w, j); });
-        const det = used.length === 1 && !named ? 'продажи '+fmtMoney(o.sales, w.currency)+' · '+numText(w[PCT_KEYS[used[0]]])+'% со смены'
-          : used.map(function(j){ const nm = kpiName(w, j); return '<span style="white-space:nowrap">'+(nm ? esc(nm)+' ' : '')+fmtMoney(o.by[j], w.currency)+' × '+numText(w[PCT_KEYS[j]])+'%</span>'; }).join(' · ');
+        const pcText = function(j){ const ks = Object.keys(o.pc[j]); return ks.length === 1 ? numText(+ks[0])+'%' : 'разные %'; };
+        const det = used.length === 1 && !named ? 'продажи '+fmtMoney(o.sales, w.currency)+' · '+pcText(used[0])+' со смены'
+          : used.map(function(j){ const nm = kpiName(w, j); return '<span style="white-space:nowrap">'+(nm ? esc(nm)+' ' : '')+fmtMoney(o.by[j], w.currency)+' × '+pcText(j)+'</span>'; }).join(' · ');
         html += '    <div class="wp-row" style="'+(i?'':'margin-top:0;')+'"><div class="wp-dot" style="background:'+w.color+';box-shadow:0 0 6px '+w.color+'"></div><div class="wp-info"><div class="wp-name">'+esc(w.name)+' <span style="color:var(--muted)">· '+det+'</span></div></div><div class="wp-pay">'+fmtMoney(o.bonus, w.currency)+'</div></div>';
       });
       html += '    <div class="total-sub" style="margin-top:10px;">Процент со смен уже входит в оплату этих смен.</div>';
@@ -2659,8 +2677,8 @@
     let html = 'Оплата: <span class="v mono">'+fmtMoney(pay, wp?wp.currency:'₽')+'</span>';
     if(wp){
       const h = shiftHoursOf(s, wp), full = wpShiftHours(wp), b = shiftBonusOf(s, wp), nh = nightHoursOf(s, wp), ne = nightExtraOf(s, wp);
-      html += ' <span style="color:var(--muted);">· '+hoursText(h)+' ч × '+fmtMoney(wpHourRate(wp), wp.currency)+'/ч'+(h < full ? ' (смена '+numText(full)+' ч)' : '');
-      if(ne > 0) html += ' + ночные '+hoursText(nh)+' ч × '+fmtMoney(nightHourExtra(wp), wp.currency)+' = '+fmtMoney(ne, wp.currency);
+      html += ' <span style="color:var(--muted);">· '+hoursText(h)+' ч × '+fmtMoney(shiftHourRate(s, wp), wp.currency)+'/ч'+(s.rateH > 0 ? ' (своя ставка)' : (h < full ? ' (смена '+numText(full)+' ч)' : ''));
+      if(ne > 0) html += ' + ночные '+hoursText(nh)+' ч × '+fmtMoney(nightHourExtra(wp, s), wp.currency)+' = '+fmtMoney(ne, wp.currency);
       const pr = shiftPremOf(s, wp);
       if(pr > 0) html += ' + <span style="white-space:nowrap">премия '+fmtMoney(pr, wp.currency)+'</span>';
       if(b > 0) shiftBonusParts(s, wp).forEach(function(p){ html += ' + <span style="white-space:nowrap">'+(p.name ? esc(p.name)+' '+numText(p.pct)+'% ' : numText(p.pct)+'% с продаж ')+fmtMoney(p.bonus, wp.currency)+'</span>'; });
@@ -2727,15 +2745,43 @@
     if(withSales){
       const cnt = wpSalesCount(ewp), many = cnt > 1;
       [0,1,2].slice(0, cnt).forEach(function(i){
-        const pc = ewp[PCT_KEYS[i]];
+        const pc = shiftPctOf(s, ewp, i);   // у смены может быть свой процент
         const nm = kpiName(ewp, i);
         html += '  <div class="hours-row"><label style="min-width:64px;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+(nm ? esc(nm) : 'Продажи'+(many ? ' '+(i+1) : ''))+'</label><input type="text" autocomplete="off" enterkeyhint="done" inputmode="decimal" id="salesInput'+(i ? i+1 : '')+sf+'" placeholder="0" style="width:130px;" value="'+numText(s[SALES_KEYS[i]])+'" oninput="WC.setSales(this.value,'+i+ar+')">'+(many && pc > 0 ? '<span style="font-size:13px;color:var(--muted);">× '+numText(pc)+'%</span>' : (!many && nm && pc > 0 ? '<span style="font-size:13px;color:var(--muted);">× '+numText(pc)+'%</span>' : ''))+'</div>';
       });
     }
     if(ewp && ewp.premMode === 'shift') html += '  <div class="hours-row"><label style="min-width:64px;">Премия</label><input type="text" autocomplete="off" enterkeyhint="done" inputmode="decimal" id="premInput'+sf+'" placeholder="0" style="width:130px;" value="'+numText(s.prem)+'" oninput="WC.setPrem(this.value'+ar+')"></div>';
     if(ewp && ewp.tips) html += '  <div class="hours-row"><label style="min-width:64px;">Чаевые</label><input type="text" autocomplete="off" enterkeyhint="done" inputmode="decimal" id="tipsInput'+sf+'" placeholder="0" style="width:130px;" value="'+numText(s.tips)+'" oninput="WC.setTips(this.value'+ar+')"></div>';
+    if(ewp) html += customBlockHtml(s, ewp, si);
     html += '  <div class="preview-pay" id="editorPay'+sf+'">'+editorPayHtml(s)+'</div>';
     if(ewp && ewp.tips) html += '  <div class="preview-pay" id="editorTips'+sf+'" style="margin-top:4px;'+(s.tips > 0 ? '' : 'display:none;')+'">'+editorTipsHtml(s, ewp)+'</div>';
+    return html;
+  }
+  // «Ставка и процент только для этой смены»: свёрнуто — одна строка; если что-то своё — видно, что именно
+  function customSummary(s, wp){
+    const parts = [];
+    if(s.rateH > 0) parts.push(fmtMoney(s.rateH, wp.currency)+'/ч');
+    if(wp.salesMode === 'shift') for(let i=0;i<wpSalesCount(wp);i++){ const v = s['pct'+(i+1)]; if(typeof v === 'number') parts.push((kpiName(wp, i) ? kpiName(wp, i)+' ' : '')+numText(v)+'%'); }
+    return parts.join(' · ');
+  }
+  function customBlockHtml(s, wp, si){
+    const sf = si ? '_'+si : '', ar = si ? ','+si : '', idx = si || 0;
+    const cust = shiftHasCustom(s), open = customOpen === idx;
+    let html = '  <div class="cust-toggle'+(cust ? ' on' : '')+'" onclick="WC.toggleCustom('+idx+')">⚙ '+(cust ? 'Своё для этой смены: <span id="custSum'+sf+'">'+esc(customSummary(s, wp))+'</span>' : 'Ставка и процент только для этой смены')+' <span style="font-size:11px;">'+(open ? '▴' : '▾')+'</span></div>';
+    if(!open) return html;
+    html += '  <div class="cust-box">';
+    html += '    <div class="rate-row">';
+    html += '      <div class="field" style="min-width:0;"><label>Оплата за час</label><input type="text" autocomplete="off" enterkeyhint="done" inputmode="decimal" id="custRate'+sf+'" placeholder="'+numText(Math.round(wpHourRate(wp)*100)/100)+'" value="'+(s.rateH > 0 ? numText(s.rateH) : '')+'" oninput="WC.setShiftRate(this.value'+ar+')"></div>';
+    if(wp.salesMode === 'shift'){
+      const cnt = wpSalesCount(wp);
+      for(let i=0;i<cnt;i++){
+        const v = s['pct'+(i+1)], nm = kpiName(wp, i);
+        html += '      <div class="field" style="min-width:0;"><label>'+(nm ? esc(nm)+', %' : 'Процент'+(cnt > 1 ? ' '+(i+1) : '')+', %')+'</label><input type="text" autocomplete="off" enterkeyhint="done" inputmode="decimal" id="custPct'+i+sf+'" placeholder="'+numText(wp[PCT_KEYS[i]] || 0)+'" value="'+(typeof v === 'number' ? numText(v) : '')+'" oninput="WC.setShiftPct(this.value,'+i+ar+')"></div>';
+      }
+    }
+    html += '    </div>';
+    html += '    <div style="font-size:11px;color:var(--muted);line-height:1.4;margin:-2px 0 8px;">Меняется только эта смена. Пусто — как в настройках работы ('+fmtMoney(wpHourRate(wp), wp.currency)+'/ч'+(wp.salesMode === 'shift' ? ', '+[0,1,2].slice(0, wpSalesCount(wp)).map(function(i){ return numText(wp[PCT_KEYS[i]] || 0)+'%'; }).join(' / ') : '')+').'+(cust ? ' <span style="color:var(--danger);cursor:pointer;" onclick="WC.resetCustom('+idx+')">Сбросить</span>' : '')+'</div>';
+    html += '  </div>';
     return html;
   }
   // Итог дня, если смен несколько
@@ -5573,6 +5619,7 @@
       selectedDate = (selectedDate===k) ? null : k;
       editorPickerOpen = false;
       extraPick = null;
+      customOpen = false;
       render();
     },
     dayTap(k){
@@ -5685,6 +5732,41 @@
       if(el){ el.innerHTML = editorTipsHtml(s, getWorkplace(s.workplaceId)); el.style.display = s.tips > 0 ? '' : 'none'; }
       refreshDayTotal();
       scheduleSave();
+    },
+    toggleCustom(si){ si = si || 0; customOpen = customOpen === si ? false : si; render(); },
+    setShiftRate(v, si){
+      if(!selectedDate) return;
+      const s = shiftAt(si);
+      if(!s) return;
+      const n = parseNum(v);
+      if(String(v).trim() === '') delete s.rateH;
+      else if(isFinite(n)) { if(n > 0) s.rateH = n; else delete s.rateH; }
+      else return;
+      const pay = document.getElementById('editorPay'+sfx(si)); if(pay) pay.innerHTML = editorPayHtml(s);
+      const sum = document.getElementById('custSum'+sfx(si)); if(sum) sum.textContent = customSummary(s, getWorkplace(s.workplaceId));
+      refreshDayTotal();
+      deferredRender = true;
+      scheduleSave();
+    },
+    setShiftPct(v, i, si){
+      if(!selectedDate) return;
+      const s = shiftAt(si);
+      if(!s) return;
+      const n = parseNum(v), key = 'pct'+(i+1);
+      if(String(v).trim() === '') delete s[key];
+      else if(isFinite(n) && n <= 100) s[key] = n;
+      else return;
+      const pay = document.getElementById('editorPay'+sfx(si)); if(pay) pay.innerHTML = editorPayHtml(s);
+      const sum = document.getElementById('custSum'+sfx(si)); if(sum) sum.textContent = customSummary(s, getWorkplace(s.workplaceId));
+      refreshDayTotal();
+      deferredRender = true;
+      scheduleSave();
+    },
+    resetCustom(si){
+      const s = shiftAt(si);
+      if(!s) return;
+      delete s.rateH; delete s.pct1; delete s.pct2; delete s.pct3;
+      saveState(); render();
     },
     setPrem(v, si){
       if(!selectedDate) return;
