@@ -224,6 +224,58 @@
   .cust-toggle{ font-size:13px; color: var(--muted); cursor:pointer; padding: 6px 0 8px; }
   .cust-toggle.on{ color: var(--amber); }
   .cust-box{ border: 1px dashed var(--border); border-radius: 12px; padding: 10px 12px 4px; margin: 0 0 10px; }
+  .mini-sum{ display:flex; justify-content:space-between; align-items:center; gap:10px; margin:14px 0 0; padding:12px 14px; border-radius:16px; background: var(--panel); border:1px solid var(--border); font-size:13px; color: var(--muted); cursor:pointer; }
+  .sheet-overlay{ position:fixed; inset:0; z-index:480; background: rgba(0,0,0,0.45); display:flex; align-items:flex-end; animation: fadeIn .2s; }
+  .day-sheet{ width:100%; max-height:82vh; overflow:auto; background: var(--bg); border-radius:24px 24px 0 0; padding: 8px 12px calc(env(safe-area-inset-bottom) + 18px); box-shadow: 0 -10px 30px rgba(0,0,0,0.4); animation: sheetUp .28s cubic-bezier(.3,1.2,.5,1); }
+  .day-sheet .grab{ width:40px; height:5px; border-radius:3px; background: var(--border); margin: 2px auto 6px; }
+  .day-sheet .editor{ margin-top:0; }
+  .day-sheet .dpanel{ margin-top:0; border-left-width:0; background:transparent; border-color:transparent; box-shadow:none; padding:4px 4px 0; }
+  .sheet-overlay.still, .sheet-overlay.still .day-sheet{ animation:none; }
+  .day-sheet .grab{ cursor:pointer; padding:0; }
+  .day-sheet{ touch-action: pan-y; overscroll-behavior: contain; }
+  @keyframes sheetUp{ from{ transform:translateY(40%); opacity:.4; } to{ transform:none; opacity:1; } }
+  @keyframes fadeIn{ from{ opacity:0; } to{ opacity:1; } }
+  .d-top{ align-items:center; margin-bottom:12px; flex-wrap:nowrap; }
+  .d-top .month-title{ cursor:pointer; white-space:nowrap; }
+  .d-top .brand{ white-space:nowrap; }
+  .d-nav{ display:flex; gap:6px; align-items:center; flex:none; }
+  .d-nav .nav-btn{ width:38px; height:38px; border-radius:12px; font-size:18px; }
+  .d-undo{ position:relative; width:38px; height:38px; border-radius:12px; display:flex; align-items:center; justify-content:center; font-size:18px; color: var(--amber); border:1px solid rgba(255,149,0,0.55); background: rgba(255,149,0,0.10); box-shadow: 0 0 10px rgba(255,149,0,0.35); cursor:pointer; }
+  .d-undo i{ position:absolute; top:-6px; right:-6px; font-style:normal; font-size:10px; font-weight:700; background: var(--amber); color:#000; border-radius:8px; padding:1px 5px; }
+  .dpanel{ padding:12px; margin-top:12px; }
+  .dhead{ display:flex; align-items:baseline; gap:10px; margin-bottom:10px; }
+  .dhead .edate{ margin:0; font-size:14px; color: var(--text); font-weight:600; flex:1; min-width:0; }
+  .dhead .dtot{ margin-left:auto; font-weight:700; font-size:18px; white-space:nowrap; text-align:right; }
+  .dhead .dtot small{ display:block; font-size:12px; font-weight:400; color: var(--muted); }
+  .dcard{ border-radius:16px; background: rgba(255,255,255,0.04); padding:10px; margin-bottom:8px; border-left:3px solid var(--c); }
+  :root.light-theme .dcard{ background: rgba(0,0,0,0.035); }
+  .drow{ display:flex; align-items:center; gap:8px; flex-wrap:nowrap; }
+  .drow .choice{ flex:none; padding:7px 12px; }
+  .drow .tchip{ flex:0 1 auto; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  .dset{ margin-left:auto; color: var(--muted); font-size:18px; padding:2px 6px; cursor:pointer; }
+  .dset.on{ color: var(--amber); }
+  .dset{ flex:none; width:36px; height:36px; padding:0; display:flex; align-items:center; justify-content:center; background:none; color:#d6d6dc; }
+  .dset svg{ width:20px; height:20px; display:block; filter: drop-shadow(0 0 2px rgba(255,255,255,0.75)) drop-shadow(0 0 7px rgba(255,255,255,0.40)) drop-shadow(0 0 14px rgba(255,255,255,0.18)); }
+  :root.light-theme .dset{ color:#3a3a3f; }
+  :root.light-theme .dset svg{ filter: drop-shadow(0 0 2px rgba(0,0,0,0.55)) drop-shadow(0 0 7px rgba(0,0,0,0.30)); }
+  .dset.on, :root.light-theme .dset.on{ color: var(--amber); }
+  .dset.on svg, :root.light-theme .dset.on svg{ filter: drop-shadow(0 0 3px rgba(255,149,0,0.8)) drop-shadow(0 0 9px rgba(255,149,0,0.45)); }
+  .cust-ico{ display:inline-block; width:15px; height:15px; vertical-align:-2px; margin-right:5px; }
+  .cust-ico svg{ width:15px; height:15px; display:block; }
+  .dhours{ width:64px; }
+  .dpay{ margin-top:8px; }
+  .drow input{ background: var(--panel-alt); border: 1px solid var(--border); color: var(--text); border-radius: 12px; padding: 8px 10px; font-size: 16px; font-family:'IBM Plex Mono', monospace; }
+  :root:not(.light-theme) .drow input{ border-color: transparent; }
+  html:root .drow input:focus{ border-color: var(--focus, var(--amber)); outline: none; }
+  .dfields{ display:grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap:8px; margin-top:8px; }
+  .dfields .field{ margin:0; }
+  .dfields .field label{ font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .dcard .preview-pay{ font-size:12px; margin-top:8px; }
+  .dtime{ margin-top:8px; }
+  .dfoot{ display:flex; gap:18px; margin-top:4px; font-size:13px; flex-wrap:wrap; }
+  .dfoot span{ cursor:pointer; color: var(--muted); }
+  .dfoot span.add{ color: var(--teal); }
+  .dfoot span.del{ color: var(--danger); margin-left:auto; }
   .shift-sep{ height:1px; background: var(--border); margin: 14px 0 12px; }
   .day .bar{
     position:absolute;
@@ -915,8 +967,8 @@
   // Schema version of the persisted data. Bump this and add a step in migrateState()
   // whenever the saved shape changes — never rename/remove existing fields, only add.
   // This is how future updates avoid wiping out a user's existing shifts/workplaces.
-  const CURRENT_VERSION = 11;
-  const APP_BUILD = 'iOS · 2026-12-10 · v27';
+  const CURRENT_VERSION = 12;
+  const APP_BUILD = 'iOS · 2026-12-10 · v28';
 
   let state = {
     version: CURRENT_VERSION,
@@ -1006,6 +1058,7 @@
       pay = h === full ? wp.rate : wp.rate * h / full;
     } else pay = h * wp.rate;
     if(shift.rateH > 0) pay = h * shift.rateH;   // своя ставка у этой смены
+    if(shiftSumPay(shift) > 0) return shift.payFix + shiftBonusOf(shift, wp) + shiftPremOf(shift, wp);   // вписана сумма за часы — ночные уже в ней
     return pay + nightExtraOf(shift, wp) + shiftBonusOf(shift, wp) + shiftPremOf(shift, wp);
   }
   // ---- Премия (v26) ----
@@ -1015,8 +1068,12 @@
   function shiftPremOf(shift, wp){ return (wp && wp.premMode === 'shift' && shift && shift.prem > 0) ? shift.prem : 0; }
   function withPremDefault(sh, wp){
     if(sh && wp && wp.premMode === 'shift' && wp.premAmount > 0 && sh.prem == null) sh.prem = wp.premAmount;
+    if(sh && wp && wp.payBySum && sh.bySum == null) sh.bySum = true;   // новая смена — как последняя смена этой работы
     return sh;
   }
+  // Смена считается по вписанной сумме: так выбрано у смены (или сумма вписана, а режим не выбирали)
+  function shiftBySum(s){ return !!s && (s.bySum === true || (s.bySum == null && s.payFix > 0)); }
+  function shiftSumPay(s){ return shiftBySum(s) && s.payFix > 0 ? s.payFix : 0; }
   // В каких месяцах у каких работ есть смены: { 'id работы|ГГГГ-ММ': 1 }. Строится один раз на перерисовку
   // и сбрасывается при каждом сохранении (набор текста в полях смены этот список не меняет).
   let shiftMonthIdx = null;
@@ -1423,6 +1480,11 @@
       // pct1, pct2, pct3 (процент KPI только для неё). Нет полей — как в настройках работы. Старые данные не меняются.
       v = 11;
     }
+    if(v < 12){
+      // v11 -> v12: оплата «по сумме» у отдельной смены. У смены — bySum (вписываю сумму) и payFix (сколько заработал
+      // за часы), цена часа = payFix / часы. У работы — payBySum: какой режим был выбран последним (для новых смен).
+      v = 12;
+    }
     parsed.version = v;
     return parsed;
   }
@@ -1457,7 +1519,8 @@
       breakMin: (w && typeof w.breakMin === 'number' && w.breakMin >= 0) ? w.breakMin : 0,
       premMode: (w && (w.premMode === 'shift' || w.premMode === 'month')) ? w.premMode : 'none',
       premAmount: (w && typeof w.premAmount === 'number' && w.premAmount >= 0) ? w.premAmount : 0,
-      premSince: (w && typeof w.premSince === 'string') ? w.premSince : ''
+      premSince: (w && typeof w.premSince === 'string') ? w.premSince : '',
+      payBySum: !!(w && w.payBySum)
     }));
     state.workplaces = list;   // список может быть пустым — тогда приложение предложит добавить работу
     state.shifts = (state.shifts && typeof state.shifts === 'object') ? state.shifts : {};
@@ -1637,6 +1700,7 @@
   // fromTyping — сохранение после набора текста (scheduleSave); нажатия кнопок сохраняют без него
   async function saveState(fromTyping){
     clearTimeout(saveTimer); saveTimer = null;
+    dataVer++;
     shiftMonthIdx = null;
     state.version = CURRENT_VERSION;
     const raw = JSON.stringify(state);
@@ -1703,7 +1767,8 @@
           r[nm ? 'Продажи — '+nm : 'Продажи'+(i ? ' '+(i+1) : '')] = sv > 0 ? sv : '';
         }
       }
-      if(s.rateH > 0) r['Своя ставка, за час'] = s.rateH;
+      if(s.rateH > 0 && !(shiftSumPay(s) > 0)) r['Своя ставка, за час'] = s.rateH;
+      if(shiftSumPay(s) > 0){ const hh = shiftHoursOf(s, wp); r['Вписанная сумма'] = s.payFix; if(hh > 0) r['≈ за час'] = Math.round(s.payFix / hh); }
       if(wp && wp.premMode === 'shift') r['Премия'] = s.prem > 0 ? s.prem : '';
       if(wp && wp.tips) r['Чаевые'] = s.tips > 0 ? s.tips : '';
       if(wp && wpUsesTime(wp)){
@@ -2073,6 +2138,7 @@
 
   function render(){
     if(!loaded) return;
+    const keepAnim = sheetAnim; setTimeout(function(){ if(keepAnim) sheetAnim = false; }, 0);
     shiftMonthIdx = null;
     deferredRender = false;
     const app = document.getElementById('app');
@@ -2103,6 +2169,7 @@
       html += '</div>';
     }
 
+    html += renderDaySheet();
     html += renderPaymentForm();
     html += renderNewWpForm();
     html += renderDatePicker();
@@ -2120,18 +2187,9 @@
     const tKey = todayKey();
 
     let html = '';
-    html += '<div class="top">';
-    html += '  <div><div class="brand">Табель</div><div class="month-title'+slideCls()+'" style="color:'+seasonColor(m)+';text-shadow:0 0 14px '+seasonColor(m)+'77;">'+MONTHS[m]+' '+y+'</div></div>';
-    html += undoBtnHtml();
-    html += '</div>';
+    html += dTopHtml();
 
-    html += '<div class="nav-row">';
-    html += '  <div class="nav-btn" onclick="WC.prevMonth()">‹</div>';
-    html += '  <div class="today-link" onclick="WC.goToday()">Сегодня</div>';
-    html += '  <div class="nav-btn" onclick="WC.nextMonth()">›</div>';
-    html += '</div>';
-
-    html += '<div style="display:flex;justify-content:center;margin-bottom:14px;">';
+    html += '<div style="display:none;">';
     html += '  <div class="today-link" style="'+(rangeMode?'color:var(--amber);border-color:var(--amber);':'')+'" onclick="WC.toggleRangeMode()">'+(rangeMode?'Выйти из режима периода':'Выбрать период на календаре')+'</div>';
     html += '</div>';
     if(!activeWorkplaces().length) html += emptyWorkHtml('Добавь своё место работы: название, оплату за смену или за час и, если есть, процент с продаж. После этого смены можно отмечать прямо в календаре.');
@@ -2179,7 +2237,7 @@
     }
     html += '</div>';
 
-    html += renderEditor(selectedDate);
+    if(!rangeMode) html += todayCardHtml();   // день открывается шторкой (renderDaySheet)
     html += renderRangePanel();
 
     return html;
@@ -2219,7 +2277,7 @@
       html += '    <div class="wp-row">';
       html += '      <div class="wp-dot" style="background:'+w.color+';box-shadow:0 0 6px '+w.color+'"></div>';
       html += '      <div class="wp-info">';
-      html += '        <div class="wp-name">'+esc(w.name)+(w.archived?' <span style="color:var(--muted)">(бывшее)</span>':'')+' <span style="color:var(--muted)">· '+t.days+' смен · '+t.hours+' ч</span></div>';
+      html += '        <div class="wp-name">'+esc(w.name)+(w.archived?' <span style="color:var(--muted)">(бывшее)</span>':'')+' <span style="color:var(--muted)">· '+t.days+' смен · '+hoursText(t.hours)+' ч'+(t.hours > 0 ? ' · ≈ '+fmtMoney(Math.round(t.pay / t.hours), w.currency)+'/ч' : '')+'</span></div>';
       html += '        <div class="wp-bar-track"><div class="wp-bar-fill" id="msBar-'+w.id+'" style="width:'+pct+'%;background:'+w.color+';box-shadow:0 0 6px '+w.color+'"></div></div>';
       html += '      </div>';
       html += '      <div class="wp-pay" id="msPay-'+w.id+'">'+fmtMoney(t.pay, w.currency)+'</div>';
@@ -2262,6 +2320,7 @@
     html += '  </div>';
     html += '</div>';
 
+    html += '<div class="choice" style="text-align:center;color:var(--amber);box-shadow:none;margin:-6px 0 18px;" onclick="WC.switchTab(\'calendar\'); WC.toggleRangeMode()">Посчитать за свой период — отметить дни на календаре</div>';
     // payments for the month
     const monthPayments = getPaymentsInRange(monthFrom, monthTo);
     const paidMonth = paidInRange(monthFrom, monthTo);
@@ -2677,8 +2736,9 @@
     let html = 'Оплата: <span class="v mono">'+fmtMoney(pay, wp?wp.currency:'₽')+'</span>';
     if(wp){
       const h = shiftHoursOf(s, wp), full = wpShiftHours(wp), b = shiftBonusOf(s, wp), nh = nightHoursOf(s, wp), ne = nightExtraOf(s, wp);
-      html += ' <span style="color:var(--muted);">· '+hoursText(h)+' ч × '+fmtMoney(shiftHourRate(s, wp), wp.currency)+'/ч'+(s.rateH > 0 ? ' (своя ставка)' : (h < full ? ' (смена '+numText(full)+' ч)' : ''));
-      if(ne > 0) html += ' + ночные '+hoursText(nh)+' ч × '+fmtMoney(nightHourExtra(wp, s), wp.currency)+' = '+fmtMoney(ne, wp.currency);
+      if(shiftSumPay(s) > 0) html += ' <span style="color:var(--muted);">· '+fmtMoney(s.payFix, wp.currency)+' за '+hoursText(h)+' ч'+(h > 0 ? ' ≈ '+fmtMoney(Math.round(s.payFix / h), wp.currency)+'/ч' : '');
+      else html += ' <span style="color:var(--muted);">· '+hoursText(h)+' ч × '+fmtMoney(shiftHourRate(s, wp), wp.currency)+'/ч'+(s.rateH > 0 ? ' (своя ставка)' : (h < full ? ' (смена '+numText(full)+' ч)' : ''));
+      if(ne > 0 && !(shiftSumPay(s) > 0)) html += ' + ночные '+hoursText(nh)+' ч × '+fmtMoney(nightHourExtra(wp, s), wp.currency)+' = '+fmtMoney(ne, wp.currency);
       const pr = shiftPremOf(s, wp);
       if(pr > 0) html += ' + <span style="white-space:nowrap">премия '+fmtMoney(pr, wp.currency)+'</span>';
       if(b > 0) shiftBonusParts(s, wp).forEach(function(p){ html += ' + <span style="white-space:nowrap">'+(p.name ? esc(p.name)+' '+numText(p.pct)+'% ' : numText(p.pct)+'% с продаж ')+fmtMoney(p.bonus, wp.currency)+'</span>'; });
@@ -2699,78 +2759,25 @@
     return t;
   }
   // Окно дня у работы со временем: кнопки смен (сворачиваются), время «с — до», перерыв
-  function editorTimeHtml(s, ewp, withSales, si){
-    const sf = si ? '_'+si : '', ar = si ? ','+si : '';
-    const lw = ' style="min-width:64px;"';
-    const tin = function(id, v, which){ return '<input type="time" class="time-in" id="'+id+sf+'" value="'+(v||'')+'" onchange="WC.setShiftTime(\''+which+'\',this.value'+ar+')">'; };
-    let html = '';
-    if(ewp.presets && ewp.presets.length){
-      const cur = presetOfShift(s, ewp), open = editorPresetsOpen === (si || 0);
-      html += '  <div class="hours-row" style="margin-bottom:6px;" onclick="WC.togglePresets('+(si || 0)+')"><label'+lw+'>Смена</label>';
-      html += '<div class="choice'+(open?'':' active')+'" style="flex:none;padding:7px 12px;color:'+ewp.color+(open?'':';background:'+ewp.color+'22;box-shadow:0 0 10px '+ewp.color)+'"><span id="presetCur'+sf+'">'+presetLabelHtml(cur)+'</span> <span style="font-size:11px;opacity:.8;margin-left:4px;">'+(open?'▴':'▾')+'</span></div></div>';
-      if(open){
-        html += '  <div class="choice-row" style="margin:0 0 10px;">';
-        ewp.presets.forEach(function(pr, i){
-          const on = cur === pr;
-          html += '<div class="choice'+(on?' active':'')+'" style="flex:1 1 0;min-width:0;padding:8px 4px;color:'+ewp.color+(on?';background:'+ewp.color+'22;box-shadow:0 0 10px '+ewp.color:'')+'" onclick="WC.pickPreset('+i+ar+')">'+esc(pr.name || 'Смена')+'<div class="mono" style="font-size:11px;font-weight:400;opacity:.8;margin-top:2px;">'+pr.from+'–'+pr.to+'</div></div>';
-        });
-        html += '  </div>';
-      }
-    }
-    html += '  <div class="hours-row"><label'+lw+'>Время</label>'+tin('fromInput', s.from, 'from')+'<span class="time-dash">—</span>'+tin('toInput', s.to, 'to')+'</div>';
-    const sp = spanMin(s.from, s.to);
-    if(ewp.breakMode === 'unpaid' && sp){
-      const nm = nightMin(s.from, s.to, ewp);
-      const both = ewp.nightMode && ewp.nightMode !== 'none' && nm > 0 && nm < sp;   // выбор нужен, только если в смене есть и день, и ночь
-      html += '  <div class="hours-row"><label'+lw+'>Перерыв</label><input type="text" autocomplete="off" enterkeyhint="done" inputmode="numeric" id="breakInput'+sf+'" placeholder="0" style="width:64px;" value="'+numText(shiftBreakMin(s, ewp))+'" oninput="WC.setShiftBreak(this.value'+ar+')"><span style="font-size:13px;color:var(--muted);">мин</span>';
-      if(both){
-        const at = shiftBreakAt(s, ewp);
-        const seg = function(v, t){ const on = at === v; return '<div class="choice'+(on?' active':'')+'" style="flex:none;min-width:0;padding:7px 12px;color:'+ewp.color+(on?';background:'+ewp.color+'22;box-shadow:0 0 10px '+ewp.color:'')+'" onclick="WC.setBreakAt(\''+v+'\''+ar+')">'+t+'</div>'; };
-        html += '<span style="display:flex;gap:6px;margin-left:auto;">'+seg('day','днём')+seg('night','ночью')+'</span>';
-      }
-      html += '</div>';
-    }
-    html += '  <div class="time-sub" id="timeSub'+sf+'">'+timeSubHtml(s, ewp)+'</div>';
-    return html;
-  }
-
-  // Поля одной смены в окне дня. si — номер смены в дне (0 — первая); у полей второй и следующих смен id с суффиксом _si
-  function editorFieldsHtml(s, ewp, si){
-    const sf = si ? '_'+si : '', ar = si ? ','+si : '';
-    const withSales = !!(ewp && ewp.salesMode === 'shift');
-    let html = '';
-    // Время показываем, если оно включено у работы или уже записано у смены; иначе — как раньше, поле «Часов»
-    if(ewp && (wpUsesTime(ewp) || (s.from && s.to))) html += editorTimeHtml(s, ewp, withSales, si);
-    else html += '  <div class="hours-row"><label'+(withSales?' style="min-width:64px;"':'')+'>Часов</label><input type="text" autocomplete="off" enterkeyhint="done" inputmode="decimal" id="hoursInput'+sf+'" placeholder="'+numText(wpShiftHours(ewp))+'" value="'+numText(s.hours)+'" oninput="WC.setHours(this.value'+ar+')"></div>';
-    if(withSales){
-      const cnt = wpSalesCount(ewp), many = cnt > 1;
-      [0,1,2].slice(0, cnt).forEach(function(i){
-        const pc = shiftPctOf(s, ewp, i);   // у смены может быть свой процент
-        const nm = kpiName(ewp, i);
-        html += '  <div class="hours-row"><label style="min-width:64px;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+(nm ? esc(nm) : 'Продажи'+(many ? ' '+(i+1) : ''))+'</label><input type="text" autocomplete="off" enterkeyhint="done" inputmode="decimal" id="salesInput'+(i ? i+1 : '')+sf+'" placeholder="0" style="width:130px;" value="'+numText(s[SALES_KEYS[i]])+'" oninput="WC.setSales(this.value,'+i+ar+')">'+(many && pc > 0 ? '<span style="font-size:13px;color:var(--muted);">× '+numText(pc)+'%</span>' : (!many && nm && pc > 0 ? '<span style="font-size:13px;color:var(--muted);">× '+numText(pc)+'%</span>' : ''))+'</div>';
-      });
-    }
-    if(ewp && ewp.premMode === 'shift') html += '  <div class="hours-row"><label style="min-width:64px;">Премия</label><input type="text" autocomplete="off" enterkeyhint="done" inputmode="decimal" id="premInput'+sf+'" placeholder="0" style="width:130px;" value="'+numText(s.prem)+'" oninput="WC.setPrem(this.value'+ar+')"></div>';
-    if(ewp && ewp.tips) html += '  <div class="hours-row"><label style="min-width:64px;">Чаевые</label><input type="text" autocomplete="off" enterkeyhint="done" inputmode="decimal" id="tipsInput'+sf+'" placeholder="0" style="width:130px;" value="'+numText(s.tips)+'" oninput="WC.setTips(this.value'+ar+')"></div>';
-    if(ewp) html += customBlockHtml(s, ewp, si);
-    html += '  <div class="preview-pay" id="editorPay'+sf+'">'+editorPayHtml(s)+'</div>';
-    if(ewp && ewp.tips) html += '  <div class="preview-pay" id="editorTips'+sf+'" style="margin-top:4px;'+(s.tips > 0 ? '' : 'display:none;')+'">'+editorTipsHtml(s, ewp)+'</div>';
-    return html;
+  function payFixRateText(s, wp){
+    const h = shiftHoursOf(s, wp);
+    return (shiftSumPay(s) > 0 && h > 0) ? '≈ '+fmtMoney(Math.round(s.payFix / h), wp.currency)+'/ч' : '';
   }
   // «Ставка и процент только для этой смены»: свёрнуто — одна строка; если что-то своё — видно, что именно
   function customSummary(s, wp){
     const parts = [];
-    if(s.rateH > 0) parts.push(fmtMoney(s.rateH, wp.currency)+'/ч');
+    if(s.rateH > 0 && !(shiftSumPay(s) > 0)) parts.push(fmtMoney(s.rateH, wp.currency)+'/ч');
     if(wp.salesMode === 'shift') for(let i=0;i<wpSalesCount(wp);i++){ const v = s['pct'+(i+1)]; if(typeof v === 'number') parts.push((kpiName(wp, i) ? kpiName(wp, i)+' ' : '')+numText(v)+'%'); }
     return parts.join(' · ');
   }
   function customBlockHtml(s, wp, si){
     const sf = si ? '_'+si : '', ar = si ? ','+si : '', idx = si || 0;
     const cust = shiftHasCustom(s), open = customOpen === idx;
-    let html = '  <div class="cust-toggle'+(cust ? ' on' : '')+'" onclick="WC.toggleCustom('+idx+')">⚙ '+(cust ? 'Своё для этой смены: <span id="custSum'+sf+'">'+esc(customSummary(s, wp))+'</span>' : 'Ставка и процент только для этой смены')+' <span style="font-size:11px;">'+(open ? '▴' : '▾')+'</span></div>';
+    let html = '  <div class="cust-toggle'+(cust ? ' on' : '')+'" onclick="WC.toggleCustom('+idx+')"><span class="cust-ico">'+gearIcon()+'</span>'+(cust ? 'Своё для этой смены: <span id="custSum'+sf+'">'+esc(customSummary(s, wp))+'</span>' : 'Ставка и процент только для этой смены')+' <span style="font-size:11px;">'+(open ? '▴' : '▾')+'</span></div>';
     if(!open) return html;
     html += '  <div class="cust-box">';
     html += '    <div class="rate-row">';
+    if(false) html += '      <div class="field" style="min-width:0;"><label>Сумма за смену</label><input type="text" autocomplete="off" enterkeyhint="done" inputmode="decimal" id="custFix'+sf+'" placeholder="—" value="'+(s.payFix > 0 ? numText(s.payFix) : '')+'" oninput="WC.setPayFix(this.value'+ar+')"></div>';
     html += '      <div class="field" style="min-width:0;"><label>Оплата за час</label><input type="text" autocomplete="off" enterkeyhint="done" inputmode="decimal" id="custRate'+sf+'" placeholder="'+numText(Math.round(wpHourRate(wp)*100)/100)+'" value="'+(s.rateH > 0 ? numText(s.rateH) : '')+'" oninput="WC.setShiftRate(this.value'+ar+')"></div>';
     if(wp.salesMode === 'shift'){
       const cnt = wpSalesCount(wp);
@@ -2779,21 +2786,157 @@
         html += '      <div class="field" style="min-width:0;"><label>'+(nm ? esc(nm)+', %' : 'Процент'+(cnt > 1 ? ' '+(i+1) : '')+', %')+'</label><input type="text" autocomplete="off" enterkeyhint="done" inputmode="decimal" id="custPct'+i+sf+'" placeholder="'+numText(wp[PCT_KEYS[i]] || 0)+'" value="'+(typeof v === 'number' ? numText(v) : '')+'" oninput="WC.setShiftPct(this.value,'+i+ar+')"></div>';
       }
     }
+    if(wp.premMode === 'shift') html += '      <div class="field" style="min-width:0;"><label>Премия</label><input type="text" autocomplete="off" enterkeyhint="done" inputmode="decimal" id="premInput'+sf+'" placeholder="0" value="'+numText(s.prem)+'" oninput="WC.setPrem(this.value'+ar+')"></div>';
     html += '    </div>';
     html += '    <div style="font-size:11px;color:var(--muted);line-height:1.4;margin:-2px 0 8px;">Меняется только эта смена. Пусто — как в настройках работы ('+fmtMoney(wpHourRate(wp), wp.currency)+'/ч'+(wp.salesMode === 'shift' ? ', '+[0,1,2].slice(0, wpSalesCount(wp)).map(function(i){ return numText(wp[PCT_KEYS[i]] || 0)+'%'; }).join(' / ') : '')+').'+(cust ? ' <span style="color:var(--danger);cursor:pointer;" onclick="WC.resetCustom('+idx+')">Сбросить</span>' : '')+'</div>';
     html += '  </div>';
     return html;
   }
-  // Итог дня, если смен несколько
-  function dayTotalHtml(d){
+  let timeOpen = false;
+  let sheetAnim = true;   // шторка выезжает только при открытии дня, а не при каждой перерисовке   // новый экран: у какой смены раскрыто время (пресеты, с–до, перерыв)
+  function dUndoHtml(){
+    if(!undoList.length) return '';
+    return '<div class="d-undo" onclick="WC.undo()" title="Отменить">↶'+(undoList.length > 1 ? '<i>'+undoList.length+'</i>' : '')+'</div>';
+  }
+  let dataVer = 0, topCache = { key:null, ms:null };   // dataVer растёт при каждом сохранении данных
+  function monthStatsCached(y, m){
+    const key = y+'-'+m+'|'+dataVer;
+    if(topCache.key !== key) topCache = { key: key, ms: computeRangeStats(dateKey(y, m, 1), dateKey(y, m, daysInMonth(y, m))) };
+    return topCache.ms;
+  }
+  function dTopHtml(){
+    const y = view.year, m = view.month, ms = monthStatsCached(y, m);
+    const cur = state.workplaces[0]?.currency;
+    let html = '<div class="top d-top">';
+    html += '  <div style="min-width:0;"><div class="brand">'+(ms.totalShifts ? fmtMoney(ms.totalPay, cur)+' · '+ms.totalShifts+' '+shiftsWord(ms.totalShifts)+' · '+hoursText(ms.totalHours)+' ч' : 'Табель')+'</div>';
+    html += '  <div class="month-title'+slideCls()+'" style="color:'+seasonColor(m)+';text-shadow:0 0 14px '+seasonColor(m)+'77;" onclick="WC.goToday()">'+MONTHS[m]+(y !== new Date().getFullYear() ? ' '+y : '')+'</div></div>';
+    html += '  <div class="d-nav">'+dUndoHtml()+'<div class="nav-btn" onclick="WC.prevMonth()">‹</div><div class="nav-btn" onclick="WC.nextMonth()">›</div></div>';
+    html += '</div>';
+    return html;
+  }
+  function dTotalHtml(d){
     const list = dayShifts(d);
-    let pay = 0, h = 0, tips = 0, cur = null;
-    list.forEach(function(x){ const w = getWorkplace(x.workplaceId); if(!cur && w) cur = w.currency; pay += calcPay(x); if(w) h += shiftHoursOf(x, w); if(x.tips > 0) tips += x.tips; });
-    return 'За день: <span class="v mono">'+fmtMoney(pay, cur)+'</span> <span style="color:var(--muted);">· '+list.length+' '+shiftsWord(list.length)+' · '+hoursText(h)+' ч'+(tips > 0 ? ' · <span style="white-space:nowrap">с чаевыми '+fmtMoney(pay + tips, cur)+'</span>' : '')+'</span>';
+    let pay = 0, tips = 0, cur = null;
+    list.forEach(function(x){ const w = getWorkplace(x.workplaceId); if(!cur && w) cur = w.currency; pay += calcPay(x); if(x.tips > 0) tips += x.tips; });
+    if(!list.length) return '';
+    const w0 = getWorkplace(list[0].workplaceId), col = w0 ? w0.color : 'var(--text)';
+    return '<span class="mono" style="color:'+col+';text-shadow:0 0 12px '+(w0 ? hexA(w0.color, 0.55) : 'transparent')+';">'+fmtMoney(pay, cur)+'</span>'+(tips > 0 ? '<small>+ чаевые '+fmtMoney(tips, cur)+'</small>' : '');
+  }
+  function dPickerChips(si, isNew){
+    let html = '<div class="choice-row">';
+    activeWorkplaces().forEach(function(w){
+      html += '<div class="choice" style="color:'+w.color+'" onclick="'+(si === 0 && !isNew ? 'WC.pickWorkplace' : 'WC.pickExtra')+'(\''+w.id+'\')">'+esc(w.name)+'</div>';
+    });
+    if(si === 0 && !isNew) html += '<div class="choice" style="color:var(--off-accent)" onclick="WC.pickDayOff()">Выходной</div>';
+    if(isNew || extraPick === si || editorPickerOpen) html += '<div class="choice" style="color:var(--muted);" onclick="'+(si === 0 && !isNew ? 'WC.cancelPicker()' : 'WC.cancelExtra()')+'">Отмена</div>';
+    html += '</div>';
+    return html;
+  }
+  // Карточка смены нового экрана: работа и время одной строкой, поля ввода в один ряд, расчёт мелко снизу
+  function dShiftCard(sh, si){
+    const wp = getWorkplace(sh.workplaceId), c = wp ? wp.color : 'var(--muted)', sf = si ? '_'+si : '', ar = si ? ','+si : '';
+    let html = '<div class="dcard" style="--c:'+c+'">';
+    if((si === 0 && editorPickerOpen) || extraPick === si){ html += dPickerChips(si, false)+'</div>'; return html; }
+    html += '<div class="drow">';
+    html += '<div class="choice active" style="color:'+c+';background:'+(wp ? wp.color+'22' : 'transparent')+';box-shadow:0 0 10px '+c+';" onclick="'+(si === 0 ? 'WC.reopenPicker()' : 'WC.reopenExtra('+si+')')+'">'+esc(wp ? wp.name : '—')+'</div>';
+    const h = shiftHoursOf(sh, wp);
+    if(wp && (wpUsesTime(wp) || (sh.from && sh.to))){
+      const pr = presetOfShift(sh, wp), open = timeOpen === si;
+      html += '<div class="choice tchip'+(open ? ' active' : '')+'" style="color:var(--text);" onclick="WC.toggleTime('+si+')"><span id="presetCur'+sf+'">'+((sh.from && sh.to) ? '<span class="mono">'+sh.from+'–'+sh.to+'</span>' : 'Время')+'</span> · '+hoursText(h)+' ч '+(open ? '▴' : '▾')+'</div>';
+    } else {
+      html += '<input type="text" class="dhours" autocomplete="off" enterkeyhint="done" inputmode="decimal" id="hoursInput'+sf+'" placeholder="'+numText(wpShiftHours(wp))+'" value="'+numText(sh.hours)+'" oninput="WC.setHours(this.value'+ar+')"><span style="color:var(--muted);font-size:13px;">ч</span>';
+    }
+    html += '<span class="dset'+(shiftHasCustom(sh) || customOpen === si ? ' on' : '')+'" onclick="WC.toggleCustom('+si+')" title="Своё для этой смены">'+gearIcon()+'</span>';
+    html += '</div>';
+    if(timeOpen === si && wp){
+      html += '<div class="dtime">';
+      if(wp.presets && wp.presets.length){
+        const cur = presetOfShift(sh, wp);
+        html += '<div class="choice-row" style="margin-bottom:8px;">';
+        wp.presets.forEach(function(pr, i){ const on = cur === pr; html += '<div class="choice'+(on?' active':'')+'" style="flex:1 1 0;min-width:0;padding:7px 4px;color:'+c+(on?';background:'+c+'22;box-shadow:0 0 10px '+c:'')+'" onclick="WC.pickPreset('+i+ar+')">'+esc(pr.name || 'Смена')+'<div class="mono" style="font-size:11px;font-weight:400;opacity:.8;margin-top:2px;">'+pr.from+'–'+pr.to+'</div></div>'; });
+        html += '</div>';
+      }
+      const tin = function(id, v, which){ return '<input type="time" class="time-in" id="'+id+sf+'" value="'+(v||'')+'" onchange="WC.setShiftTime(\''+which+'\',this.value'+ar+')">'; };
+      html += '<div class="hours-row" style="margin-bottom:4px;">'+tin('fromInput', sh.from, 'from')+'<span class="time-dash">—</span>'+tin('toInput', sh.to, 'to');
+      if(wp.breakMode === 'unpaid' && spanMin(sh.from, sh.to)) html += '<input type="text" autocomplete="off" enterkeyhint="done" inputmode="numeric" id="breakInput'+sf+'" placeholder="0" style="width:56px;margin-left:auto;" value="'+numText(shiftBreakMin(sh, wp))+'" oninput="WC.setShiftBreak(this.value'+ar+')"><span style="font-size:12px;color:var(--muted);">мин</span>';
+      html += '</div><div class="time-sub" id="timeSub'+sf+'">'+timeSubHtml(sh, wp)+'</div></div>';
+    }
+    // оплата смены: по ставке или вписанной суммой (выбор у каждой смены; работа помнит последний)
+    if(wp){
+      const bs = shiftBySum(sh);
+      const seg = function(on, t, v){ return '<div class="choice'+(on?' active':'')+'" style="flex:none;padding:8px 12px;font-size:13px;color:'+c+(on?';background:'+c+'22;box-shadow:0 0 8px '+c:'')+'" onclick="WC.setBySum('+v+ar+')">'+t+'</div>'; };
+      html += '<div class="drow dpay">'+'<div style="display:flex;gap:4px;flex:none;">'+seg(!bs, 'ставка', 'false')+seg(bs, 'сумма', 'true')+'</div>';
+      if(bs) html += '<input type="text" autocomplete="off" enterkeyhint="done" inputmode="decimal" id="payFixInput'+sf+'" placeholder="Заработал, '+(wp.currency||'₽')+'" style="flex:1 1 0;min-width:0;" value="'+(sh.payFix > 0 ? numText(sh.payFix) : '')+'" oninput="WC.setPayFix(this.value'+ar+')"><span id="payFixRate'+sf+'" style="font-size:12px;color:var(--muted);white-space:nowrap;flex:none;">'+payFixRateText(sh, wp)+'</span>';
+      else html += '<span style="font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">'+fmtMoney(shiftHourRate(sh, wp), wp.currency)+'/ч × '+hoursText(h)+' ч</span>';
+      html += '</div>';
+    }
+    // поля ввода одним рядом: продажи по KPI, чаевые
+    const f = [];
+    if(wp && wp.salesMode === 'shift'){
+      const cnt = wpSalesCount(wp);
+      for(let i=0;i<cnt;i++){
+        const nm = kpiName(wp, i), pc = shiftPctOf(sh, wp, i);
+        f.push('<div class="field"><label>'+(nm ? esc(nm) : 'Продажи'+(cnt > 1 ? ' '+(i+1) : ''))+' · '+numText(pc)+'%</label><input type="text" autocomplete="off" enterkeyhint="done" inputmode="decimal" id="salesInput'+(i ? i+1 : '')+sf+'" placeholder="0" value="'+numText(sh[SALES_KEYS[i]])+'" oninput="WC.setSales(this.value,'+i+ar+')"></div>');
+      }
+    }
+    if(wp && wp.tips) f.push('<div class="field"><label>Чаевые</label><input type="text" autocomplete="off" enterkeyhint="done" inputmode="decimal" id="tipsInput'+sf+'" placeholder="0" value="'+numText(sh.tips)+'" oninput="WC.setTips(this.value'+ar+')"></div>');
+    if(f.length) html += '<div class="dfields">'+f.join('')+'</div>';
+    if(customOpen === si && wp) html += '<div style="margin-top:8px;">'+customBlockHtml(sh, wp, si)+'</div>';
+    html += '<div class="preview-pay" id="editorPay'+sf+'">'+editorPayHtml(sh)+'</div>';
+    html += '</div>';
+    return html;
+  }
+  function renderDayPanel(k){
+    if(!k) return '';
+    const [y,m,d] = k.split('-').map(Number), s = state.shifts[k] || {};
+    const wd = ['Вс','Пн','Вт','Ср','Чт','Пт','Сб'][new Date(y, m-1, d).getDay()];
+    const list = dayShifts(s);
+    const c0 = list.length ? (getWorkplace(list[0].workplaceId)||{}).color : (s.dayOff ? 'var(--off-accent)' : 'var(--amber)');
+    let html = '<div class="editor open dpanel" style="border-left-color:'+c0+';--focus:'+c0+';">';
+    html += '<div class="dhead"><span class="edate">'+(k === todayKey() ? 'Сегодня, ' : wd+', ')+d+' '+MONTHS_GEN[m-1]+'</span><span class="dtot" id="editorDayTotal">'+dTotalHtml(s)+'</span></div>';
+    if(!list.length){
+      if(s.dayOff && !editorPickerOpen){
+        html += '<div class="drow"><div class="choice active" style="color:var(--off-accent);background:var(--off-accent-bg);box-shadow:0 0 10px var(--off-accent);">Выходной</div><div class="choice" style="color:var(--muted);" onclick="WC.reopenPicker()">Изменить</div></div>';
+      } else {
+        if(!activeWorkplaces().length) html += '<div class="choice-row"><div class="choice" style="color:var(--amber);" onclick="WC.addWorkplace()">+ Место работы</div></div>';
+        else html += dPickerChips(0, false);
+      }
+    } else {
+      list.forEach(function(sh, si){ html += dShiftCard(sh, si); });
+      if(extraPick === 'new') html += '<div class="dcard" style="--c:var(--teal)"><div style="font-size:12px;color:var(--muted);margin-bottom:8px;">Смена '+(list.length+1)+' — где?</div>'+dPickerChips(list.length, true)+'</div>';
+    }
+    if(list.length || s.dayOff){
+      html += '<div class="dfoot">';
+      if(list.length && list.length < MAX_DAY_SHIFTS && extraPick !== 'new') html += '<span class="add" onclick="WC.addShift()">+ ещё смена</span>';
+      if(list.length) html += '<span onclick="WC.pickDayOff()">сделать выходным</span>';
+      html += '<span class="del" onclick="WC.clearDay()">очистить</span>';
+      html += '</div>';
+    }
+    html += '</div>';
+    return html;
+  }
+  function renderDaySheet(){
+    if(currentTab !== 'calendar' || !selectedDate || rangeMode) return '';
+    const body = renderDayPanel(selectedDate);
+    return '<div class="sheet-overlay'+(sheetAnim ? '' : ' still')+'" onclick="if(event.target===this) WC.closeSheet()"><div class="day-sheet"><div class="grab" onclick="WC.closeSheet()"></div>'+body+'</div></div>';
+  }
+  // E: под календарём — сегодняшний день одной строкой; нажатие открывает шторку
+  function todayCardHtml(){
+    const k = todayKey();
+    if(+k.slice(0,4) !== view.year || +k.slice(5,7) - 1 !== view.month) return '';
+    const s = state.shifts[k] || {}, list = dayShifts(s);
+    let txt;
+    if(list.length){
+      const w = getWorkplace(list[0].workplaceId);
+      txt = list.map(function(x){ const ww = getWorkplace(x.workplaceId); return esc(ww ? ww.name : '—')+((x.from && x.to) ? ' '+x.from+'–'+x.to : ''); }).join(' + ');
+      return '<div class="mini-sum" onclick="WC.selectDay(\''+k+'\')"><span><span style="color:var(--text);font-weight:600;">Сегодня</span> · '+txt+'</span><b class="mono">'+dTotalHtml(s).replace(/<small>.*<\/small>/,'')+' ›</b></div>';
+    }
+    if(s.dayOff) return '<div class="mini-sum" onclick="WC.selectDay(\''+k+'\')"><span><span style="color:var(--text);font-weight:600;">Сегодня</span> · выходной</span><b>›</b></div>';
+    return '<div class="mini-sum" onclick="WC.selectDay(\''+k+'\')"><span><span style="color:var(--text);font-weight:600;">Сегодня</span> · ничего не отмечено</span><b style="color:var(--amber);">Отметить ›</b></div>';
   }
   function refreshDayTotal(){
     const el = document.getElementById('editorDayTotal');
-    if(el && selectedDate) el.innerHTML = dayTotalHtml(state.shifts[selectedDate]);
+    if(el && selectedDate) el.innerHTML = dTotalHtml(state.shifts[selectedDate]);
   }
   // Смена №si выбранного дня (0 или пусто — первая)
   function shiftAt(si){
@@ -2803,88 +2946,6 @@
     return (Array.isArray(d.extra) && d.extra[si-1]) || null;
   }
   function sfx(si){ return si ? '_'+si : ''; }
-
-  function renderEditor(k){
-    if(!k) return '';
-    const [y,m,d] = k.split('-').map(Number);
-    const s = state.shifts[k] || {};
-    const dateObj = new Date(y, m-1, d);
-    const weekdayName = ['вс','пн','вт','ср','чт','пт','сб'][dateObj.getDay()];
-
-    const dayWp = s.workplaceId ? getWorkplace(s.workplaceId) : null;
-    const edgeColor = dayWp ? dayWp.color : (s.dayOff ? 'var(--off-accent)' : '');
-    let html = '<div class="editor open"'+(edgeColor?' style="border-left-color:'+edgeColor+';--focus:'+edgeColor+';"':'')+'>';
-    html += '  <div class="edate">'+d+' '+MONTHS_GEN[m-1]+', '+weekdayName+'</div>';
-
-    const hasAssignment = !!(s.workplaceId || s.dayOff);
-    const showPicker = editorPickerOpen || !hasAssignment;
-
-    if(showPicker){
-      html += '  <div class="choice-row">';
-      if(!activeWorkplaces().length) html += '<div class="choice" style="color:var(--amber);" onclick="WC.addWorkplace()">+ Место работы</div>';
-      activeWorkplaces().forEach(w=>{
-        const active = s.workplaceId === w.id;
-        html += '<div class="choice'+(active?' active':'')+'" style="color:'+w.color+(active?(';background:'+w.color+'22;box-shadow:0 0 10px '+w.color):'')+'" onclick="WC.pickWorkplace(\''+w.id+'\')">'+esc(w.name)+'</div>';
-      });
-      html += '    <div class="choice'+(s.dayOff?' active':'')+'" style="color:var(--off-accent)'+(s.dayOff?';background:var(--off-accent-bg);box-shadow:0 0 10px var(--off-accent)':'')+'" onclick="WC.pickDayOff()">Выходной</div>';
-      html += '  </div>';
-    } else {
-      let label = '', color = 'var(--off-accent)', bg = 'var(--off-accent-bg)';
-      if(s.dayOff){ label = 'Выходной'; color = 'var(--off-accent)'; bg = 'var(--off-accent-bg)'; }
-      else{ const wp = getWorkplace(s.workplaceId); label = wp ? wp.name : '—'; color = wp ? wp.color : 'var(--off-accent)'; bg = wp ? (wp.color+'22') : 'var(--off-accent-bg)'; }
-      html += '  <div class="choice-row">';
-      html += '    <div class="choice active" style="color:'+color+';background:'+bg+';box-shadow:0 0 10px '+color+';flex:none;">'+esc(label)+'</div>';
-      html += '    <div class="choice" style="color:var(--muted);flex:none;" onclick="WC.reopenPicker()">Изменить</div>';
-      if(dayShifts(s).length > 1) html += '    <div class="clear-btn" style="margin-left:auto;" onclick="WC.removeShift(0)">Убрать</div>';
-      html += '  </div>';
-    }
-
-    if(s.workplaceId){
-      const list = dayShifts(s), multi = list.length > 1;
-      list.forEach(function(sh, si){
-        if(si > 0){
-          const w2 = getWorkplace(sh.workplaceId);
-          html += '  <div class="shift-sep"></div>';
-          html += '  <div class="choice-row" style="align-items:center;">';
-          if(extraPick === si){
-            activeWorkplaces().forEach(function(w){
-              const on = sh.workplaceId === w.id;
-              html += '<div class="choice'+(on?' active':'')+'" style="color:'+w.color+(on?(';background:'+w.color+'22;box-shadow:0 0 10px '+w.color):'')+'" onclick="WC.pickExtra(\''+w.id+'\')">'+esc(w.name)+'</div>';
-            });
-            html += '<div class="choice" style="color:var(--muted);flex:none;" onclick="WC.cancelExtra()">Отмена</div>';
-          } else {
-            const c2 = w2 ? w2.color : 'var(--muted)';
-            html += '<div class="choice active" style="color:'+c2+';background:'+(w2 ? w2.color+'22' : 'transparent')+';box-shadow:0 0 10px '+c2+';flex:none;">'+esc(w2 ? w2.name : '—')+'</div>';
-            html += '<div class="choice" style="color:var(--muted);flex:none;" onclick="WC.reopenExtra('+si+')">Изменить</div>';
-            html += '<div class="clear-btn" style="margin-left:auto;" onclick="WC.removeShift('+si+')">Убрать</div>';
-          }
-          html += '  </div>';
-        }
-        html += editorFieldsHtml(sh, getWorkplace(sh.workplaceId), si);
-      });
-      if(extraPick === 'new'){
-        html += '  <div class="shift-sep"></div>';
-        html += '  <div style="font-size:12px;color:var(--muted);margin-bottom:8px;">Смена '+(list.length+1)+' — где?</div>';
-        html += '  <div class="choice-row">';
-        activeWorkplaces().forEach(function(w){
-          html += '<div class="choice" style="color:'+w.color+'" onclick="WC.pickExtra(\''+w.id+'\')">'+esc(w.name)+'</div>';
-        });
-        html += '<div class="choice" style="color:var(--muted);flex:none;" onclick="WC.cancelExtra()">Отмена</div>';
-        html += '  </div>';
-      } else if(list.length < MAX_DAY_SHIFTS && activeWorkplaces().length){
-        html += '  <div class="choice-row" style="margin-top:12px;"><div class="choice" style="color:var(--muted);flex:none;border:1px dashed var(--border);" onclick="WC.addShift()">+ Ещё смена в этот день</div></div>';
-      }
-      if(multi) html += '  <div class="preview-pay" id="editorDayTotal" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);">'+dayTotalHtml(s)+'</div>';
-    }
-
-    html += '  <div class="editor-actions">';
-    if(s.workplaceId || s.dayOff){
-      html += '    <div class="clear-btn" onclick="WC.clearDay()">Очистить день</div>';
-    }
-    html += '  </div>';
-    html += '</div>';
-    return html;
-  }
 
   function renderRangePanel(){
     if(!rangeMode) return '';
@@ -2922,6 +2983,7 @@
     } else {
       html += '    <span></span>';
     }
+    html += '    <div class="clear-btn" style="color:var(--muted);" onclick="WC.toggleRangeMode()">Готово</div>';
     html += '  </div>';
     html += '</div>';
     return html;
@@ -5616,10 +5678,13 @@
       WC.switchTab('calendar');
     },
     selectDay(k){
+      if(selectedDate === k && currentTab === 'calendar' && document.querySelector('.day-sheet')){ WC.closeSheet(); return; }
+      sheetAnim = selectedDate !== k;
       selectedDate = (selectedDate===k) ? null : k;
       editorPickerOpen = false;
       extraPick = null;
       customOpen = false;
+      timeOpen = false;
       render();
     },
     dayTap(k){
@@ -5733,6 +5798,45 @@
       refreshDayTotal();
       scheduleSave();
     },
+    setBySum(v, si){
+      const s = shiftAt(si);
+      if(!s) return;
+      s.bySum = !!v;
+      const wp = getWorkplace(s.workplaceId);
+      if(wp) wp.payBySum = !!v;   // запоминаем для следующих смен этой работы
+      saveState(); render();
+      if(v){ const el = document.getElementById('payFixInput'+sfx(si)); if(el && !el.value) try{ el.focus(); }catch(e){} }
+    },
+    setPayFix(v, si){
+      if(!selectedDate) return;
+      const s = shiftAt(si);
+      if(!s) return;
+      const n = parseNum(v);
+      if(String(v).trim() === '') delete s.payFix;
+      else if(isFinite(n)) { if(n > 0) s.payFix = n; else delete s.payFix; }
+      else return;
+      const wp = getWorkplace(s.workplaceId);
+      const pay = document.getElementById('editorPay'+sfx(si)); if(pay) pay.innerHTML = editorPayHtml(s);
+      const rt = document.getElementById('payFixRate'+sfx(si)); if(rt) rt.textContent = payFixRateText(s, wp);
+      const sum = document.getElementById('custSum'+sfx(si)); if(sum) sum.textContent = customSummary(s, wp);
+      refreshDayTotal();
+      deferredRender = true;
+      scheduleSave();
+    },
+    toggleTime(si){ si = si || 0; timeOpen = timeOpen === si ? false : si; render(); },
+    cancelPicker(){ editorPickerOpen = false; render(); },
+    // Шторка уезжает вниз (как при свайпе), затемнение гаснет, потом день закрывается
+    closeSheet(){
+      const sh = document.querySelector('.day-sheet');
+      if(!sh || sh.dataset.closing){ if(!sh) WC.closeDay(); return; }
+      sh.dataset.closing = '1';
+      const ov = sh.parentNode;
+      sh.style.transition = 'transform .18s cubic-bezier(.4,0,.9,.6)';
+      sh.style.transform = 'translateY(110%)';
+      if(ov){ ov.style.transition = 'background .18s'; ov.style.background = 'rgba(0,0,0,0)'; }
+      setTimeout(function(){ WC.closeDay(); }, 170);
+    },
+    closeDay(){ selectedDate = null; render(); },
     toggleCustom(si){ si = si || 0; customOpen = customOpen === si ? false : si; render(); },
     setShiftRate(v, si){
       if(!selectedDate) return;
@@ -5891,6 +5995,7 @@
       if(String(v).trim() === '') s.hours = undefined;
       else if(isFinite(n)) s.hours = n;
       else return;                      // промежуточный ввод («7,») — ждём следующую цифру
+      const rt = document.getElementById('payFixRate'+sfx(si)); if(rt) rt.textContent = payFixRateText(s, getWorkplace(s.workplaceId));
       const pay = document.getElementById('editorPay'+sfx(si));
       if(pay) pay.innerHTML = editorPayHtml(s);
       refreshDayTotal();
@@ -6130,7 +6235,7 @@
     sw = null;
     if(e.touches.length !== 1) return;
     const t = e.target;
-    if(t.closest('input, textarea, .tab-bar-wrap, .update-toast, .color-swatches')) return;
+    if(t.closest('input, textarea, .tab-bar-wrap, .update-toast, .color-swatches, .sheet-overlay')) return;
     let ctx = null;
     if(t.closest('.confirm-overlay')){ if(datePickerState) ctx = 'picker'; }
     else if(!confirmState && !paymentFormState && (currentTab==='calendar' || currentTab==='reports')) ctx = 'page';
@@ -6148,6 +6253,44 @@
     else WC.shiftMonth(dir);
   }, { passive:true });
   document.addEventListener('touchcancel', function(){ sw = null; }, { passive:true });
+
+  // Шторку дня можно смахнуть вниз: она едет за пальцем, фон светлеет; дальше ~110 px или резкий жест — закрывается,
+  // иначе возвращается. Если содержимое шторки прокручено, сначала прокручивается оно. С полей ввода не тянем.
+  let sd = null;
+  document.addEventListener('touchstart', function(e){
+    sd = null;
+    const t = e.target, sh = t && t.closest ? t.closest('.day-sheet') : null;
+    if(!sh || e.touches.length !== 1 || t.closest('input, textarea')) return;
+    sd = { y: e.touches[0].clientY, t: Date.now(), lt: Date.now(), v: 0, el: sh, top: sh.scrollTop, dy: 0 };
+  }, { passive:true });
+  document.addEventListener('touchmove', function(e){
+    if(!sd) return;
+    const dy = e.touches[0].clientY - sd.y;
+    if(sd.top > 0 || sd.el.scrollTop > 0){ sd = null; return; }
+    if(dy <= 0){ if(sd.dy){ sd.el.style.transform = ''; sd.dy = 0; } return; }
+    e.preventDefault();
+    const now = Date.now();
+    sd.v = (dy - sd.dy) / Math.max(1, now - sd.lt);   // скорость по последнему движению пальца, пикс/мс
+    sd.lt = now;
+    sd.dy = dy;
+    sd.el.style.transition = 'none';
+    sd.el.style.transform = 'translateY('+dy+'px)';
+    const ov = sd.el.parentNode; if(ov) ov.style.background = 'rgba(0,0,0,'+(0.45 * Math.max(0, 1 - dy / 420)).toFixed(3)+')';
+  }, { passive:false });
+  document.addEventListener('touchend', function(){
+    if(!sd) return;
+    const s = sd; sd = null;
+    if(!s.dy) return;
+    const v = (Date.now() - s.lt < 120) ? s.v : 0;
+    const ov = s.el.parentNode;
+    if(s.dy > 110 || (s.dy > 40 && v > 0.5)){
+      WC.closeSheet();
+    } else {
+      s.el.style.transition = 'transform .25s cubic-bezier(.3,1.3,.5,1)';
+      s.el.style.transform = '';
+      if(ov) ov.style.background = '';
+    }
+  }, { passive:true });
 
   loadState();
 
