@@ -237,8 +237,9 @@
   @keyframes fadeIn{ from{ opacity:0; } to{ opacity:1; } }
   .d-top{ align-items:center; margin-bottom:12px; flex-wrap:nowrap; }
   /* Календарь — посередине экрана между шапкой и нижней панелью: удобнее одной рукой */
-  .cal-page{ display:flex; flex-direction:column; min-height: calc(100vh - 104px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
-  @supports (height: 100svh){ .cal-page{ min-height: calc(100svh - 104px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); } }
+  .cal-page{ display:flex; flex-direction:column; min-height: calc(100vh - 132px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+  .cal-page > .d-top{ margin-top: 28px; }
+  @supports (height: 100svh){ .cal-page{ min-height: calc(100svh - 132px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); } }
   .cal-mid{ margin: auto 0; padding-bottom: 8px; }
   .d-top .month-title{ cursor:pointer; white-space:nowrap; }
   .d-top .brand{ white-space:nowrap; }
@@ -972,7 +973,7 @@
   // whenever the saved shape changes — never rename/remove existing fields, only add.
   // This is how future updates avoid wiping out a user's existing shifts/workplaces.
   const CURRENT_VERSION = 12;
-  const APP_BUILD = 'iOS · 2026-12-10 · v28.1';
+  const APP_BUILD = 'iOS · 2026-12-10 · v28.2';
 
   let state = {
     version: CURRENT_VERSION,
