@@ -233,6 +233,14 @@
   .sheet-overlay.still, .sheet-overlay.still .day-sheet{ animation:none; }
   .day-sheet .grab{ cursor:pointer; padding:0; }
   .day-sheet{ touch-action: pan-y; overscroll-behavior: contain; }
+  .wp-row{ display:flex; align-items:center; gap:12px; padding:12px 14px; margin-bottom:10px; border-radius:16px; background: var(--panel); border:1px solid var(--border); cursor:pointer; }
+  .wp-row .dot{ width:10px; height:10px; border-radius:50%; flex-shrink:0; }
+  .wp-row .t{ flex:1; min-width:0; }
+  .wp-row .t b{ display:block; font-size:15px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .wp-row .t small{ display:block; font-size:12px; color: var(--muted); margin-top:3px; line-height:1.35; }
+  .wp-row .chev{ color: var(--muted); font-size:18px; flex-shrink:0; }
+  .wp-sheet .wp-edit{ border:none; padding:4px 4px 0; margin:0; box-shadow:none; }
+  .wp-sheet .dhead{ align-items:center; padding:0 4px; }
   @keyframes sheetUp{ from{ transform:translateY(40%); opacity:.4; } to{ transform:none; opacity:1; } }
   @keyframes fadeIn{ from{ opacity:0; } to{ opacity:1; } }
   .d-top{ align-items:center; margin-bottom:12px; flex-wrap:nowrap; }
@@ -973,7 +981,7 @@
   // whenever the saved shape changes — never rename/remove existing fields, only add.
   // This is how future updates avoid wiping out a user's existing shifts/workplaces.
   const CURRENT_VERSION = 12;
-  const APP_BUILD = 'iOS · 2026-12-10 · v28.2';
+  const APP_BUILD = 'iOS · 2026-12-10 · v29';
 
   let state = {
     version: CURRENT_VERSION,
@@ -2178,6 +2186,7 @@
     }
 
     html += renderDaySheet();
+    html += renderWpSheet();
     html += renderPaymentForm();
     html += renderNewWpForm();
     html += renderDatePicker();
@@ -2803,6 +2812,7 @@
     return html;
   }
   let timeOpen = false;
+  let wpOpen = null;      // настройки: id работы, открытой шторкой
   let sheetAnim = true;   // шторка выезжает только при открытии дня, а не при каждой перерисовке   // новый экран: у какой смены раскрыто время (пресеты, с–до, перерыв)
   function dUndoHtml(){
     if(!undoList.length) return '';
@@ -3081,14 +3091,10 @@
     state.workplaces.forEach((w,idx)=>{
       if(w.archived) return;
       n++;
-      html += '  <div class="wp-edit" style="--focus:'+w.color+';border-color:'+hexA(w.color,0.35)+';box-shadow:0 0 14px '+hexA(w.color,0.10)+';">';
-      html += '    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">';
-      html += '      <span style="font-size:11px;color:var(--muted);display:flex;align-items:center;gap:7px;"><span style="width:8px;height:8px;border-radius:50%;background:'+w.color+';box-shadow:0 0 6px '+w.color+';"></span>Место работы '+n+'</span>';
-      html += '      <span class="clear-btn" onclick="WC.removeWorkplace('+idx+')">Удалить</span>';
-      html += '    </div>';
-      html += '    <div class="field"><label>Название</label><input type="text" autocomplete="off" enterkeyhint="done" id="wpNameInput'+idx+'" value="'+esc(w.name)+'" oninput="WC.editWp('+idx+',\'name\',this.value)"></div>';
-      html += wpPayFieldsHtml(w, idx);
-      html += wpColorHtml(w, idx);
+      html += '  <div class="wp-row" style="border-color:'+hexA(w.color,0.35)+';box-shadow:0 0 14px '+hexA(w.color,0.10)+';" onclick="WC.openWp(\''+w.id+'\')">';
+      html += '    <span class="dot" style="background:'+w.color+';box-shadow:0 0 6px '+w.color+';"></span>';
+      html += '    <div class="t"><b style="color:'+w.color+';text-shadow:0 0 10px '+hexA(w.color,0.45)+';">'+esc(w.name || ('Место работы '+n))+'</b><small>'+esc(wpSummaryText(w))+'</small></div>';
+      html += '    <span class="chev">›</span>';
       html += '  </div>';
     });
     if(!activeCount) html += '  <div style="font-size:12px;color:var(--muted);margin:0 0 10px;line-height:1.4;">Пока нет ни одного места работы.</div>';
@@ -3124,6 +3130,39 @@
     html += renderUpdateButton();
 
     html += '</div>';
+    return html;
+  }
+
+  // Коротко о работе — подпись в свёрнутой карточке
+  function wpSummaryText(w){
+    const cur = w.currency || '₽', p = [];
+    if(w.rate > 0) p.push(w.payType === 'daily' ? fmtMoney(w.rate, cur)+' за смену' : fmtMoney(w.rate, cur)+'/ч');
+    else p.push('ставка не задана');
+    if(w.salesMode === 'shift'){
+      const cnt = wpSalesCount(w), pc = [w.salesPercent, w.salesPercent2, w.salesPercent3], k = [];
+      for(let i = 0; i < cnt; i++) k.push((kpiName(w, i) || (cnt > 1 ? 'KPI '+(i+1) : 'с продаж'))+' '+numText(pc[i] || 0)+'%');
+      p.push(k.join(', '));
+    } else if(w.salesMode === 'month') p.push(numText(w.salesPercent || 0)+'% за месяц');
+    if(w.premMode === 'shift' && w.premAmount > 0) p.push('премия '+fmtMoney(w.premAmount, cur)+' со смены');
+    else if(w.premMode === 'month' && w.premAmount > 0) p.push('премия '+fmtMoney(w.premAmount, cur)+' в месяц');
+    if(w.nightMode === 'percent' && w.nightValue > 0) p.push('ночные +'+numText(w.nightValue)+'%');
+    else if(w.nightMode === 'fixed' && w.nightValue > 0) p.push('ночные +'+fmtMoney(w.nightValue, cur));
+    if(w.tips) p.push('чаевые');
+    return p.join(' · ');
+  }
+  // Шторка с настройками одной работы (как день в календаре)
+  function renderWpSheet(){
+    if(currentTab !== 'settings' || !wpOpen) return '';
+    const idx = state.workplaces.findIndex(function(x){ return x.id === wpOpen; }), w = state.workplaces[idx];
+    if(!w || w.archived){ wpOpen = null; return ''; }
+    let n = 0; for(let i = 0; i <= idx; i++) if(!state.workplaces[i].archived) n++;
+    let html = '<div class="sheet-overlay'+(sheetAnim ? '' : ' still')+'" onclick="if(event.target===this) WC.closeSheet()"><div class="day-sheet wp-sheet"><div class="grab" onclick="WC.closeSheet()"></div>';
+    html += '<div class="dhead"><span style="width:10px;height:10px;border-radius:50%;flex-shrink:0;background:'+w.color+';box-shadow:0 0 6px '+w.color+';"></span><div class="edate">Место работы '+n+'</div><span class="clear-btn" onclick="WC.removeWorkplace('+idx+')">Удалить</span></div>';
+    html += '<div class="wp-edit" style="--focus:'+w.color+';">';
+    html += '  <div class="field"><label>Название</label><input type="text" autocomplete="off" enterkeyhint="done" id="wpNameInput'+idx+'" value="'+esc(w.name)+'" oninput="WC.editWp('+idx+',\'name\',this.value)"></div>';
+    html += wpPayFieldsHtml(w, idx);
+    html += wpColorHtml(w, idx);
+    html += '</div></div></div>';
     return html;
   }
 
@@ -5520,6 +5559,7 @@
         if(!patternHoursTouched){ const cw = getWorkplace(patternForm.workplaceId); if(cw) patternForm.hours = wpShiftHours(cw); }
       }
       currentTab = tab;
+      wpOpen = null;
       if(tab !== 'calendar'){ rangeMode=false; rangeStart=null; rangeEnd=null; }
       render();
       if(tab === 'reports') setTimeout(function(){ ensureXLSX().catch(function(){}); }, 800);
@@ -5846,7 +5886,8 @@
       if(ov){ ov.style.transition = 'background .18s'; ov.style.background = 'rgba(0,0,0,0)'; }
       setTimeout(function(){ WC.closeDay(); }, 170);
     },
-    closeDay(){ selectedDate = null; render(); },
+    closeDay(){ selectedDate = null; wpOpen = null; render(); },
+    openWp(id){ wpOpen = id; sheetAnim = true; render(); },
     toggleCustom(si){ si = si || 0; customOpen = customOpen === si ? false : si; render(); },
     setShiftRate(v, si){
       if(!selectedDate) return;
