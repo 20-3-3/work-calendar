@@ -236,6 +236,10 @@
   @keyframes sheetUp{ from{ transform:translateY(40%); opacity:.4; } to{ transform:none; opacity:1; } }
   @keyframes fadeIn{ from{ opacity:0; } to{ opacity:1; } }
   .d-top{ align-items:center; margin-bottom:12px; flex-wrap:nowrap; }
+  /* Календарь — посередине экрана между шапкой и нижней панелью: удобнее одной рукой */
+  .cal-page{ display:flex; flex-direction:column; min-height: calc(100vh - 104px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+  @supports (height: 100svh){ .cal-page{ min-height: calc(100svh - 104px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); } }
+  .cal-mid{ margin: auto 0; padding-bottom: 8px; }
   .d-top .month-title{ cursor:pointer; white-space:nowrap; }
   .d-top .brand{ white-space:nowrap; }
   .d-nav{ display:flex; gap:6px; align-items:center; flex:none; }
@@ -968,7 +972,7 @@
   // whenever the saved shape changes — never rename/remove existing fields, only add.
   // This is how future updates avoid wiping out a user's existing shifts/workplaces.
   const CURRENT_VERSION = 12;
-  const APP_BUILD = 'iOS · 2026-12-10 · v28';
+  const APP_BUILD = 'iOS · 2026-12-10 · v28.1';
 
   let state = {
     version: CURRENT_VERSION,
@@ -1567,7 +1571,8 @@
   // При каждом сохранении сравниваем сохраняемый текст с прошлым сохранением. Если изменились работы, смены,
   // выплаты или премии — кладём ПРЕЖНИЙ текст в историю. «Отменить» возвращает эти четыре части (профиль не трогает).
   // Набор текста в одном поле (один день / одна работа) в течение 20 с — одно изменение.
-  // История хранится отдельно от данных: wc-undo (список) и wc-undo-<id> (снимки); при нехватке места
+  // История — только на текущую сессию (v28.1): sessionStorage, при закрытии приложения она пропадает.
+  // Хранится отдельно от данных: wc-undo (список) и wc-undo-<id> (снимки); при нехватке места
   // старые снимки выбрасываются, сами данные (wc-data) от этого не зависят.
   const UNDO_MAX = 15, UNDO_BYTES = 1500000, UNDO_MERGE_MS = 20000;
   let undoBase = null, undoList = [], undoToast = null, undoToastTimer = null;
@@ -1611,9 +1616,9 @@
     return { label: label.charAt(0).toUpperCase()+label.slice(1), sig: sig.join('|'), month: month, big: big };
   }
   function undoSaveIndex(){
-    try{ localStorage.setItem('wc-undo', JSON.stringify(undoList.map(function(e){ return { id:e.id, label:e.label, sig:e.sig, at:e.at, month:e.month, size:e.size }; }))); }catch(e){}
+    try{ sessionStorage.setItem('wc-undo', JSON.stringify(undoList.map(function(e){ return { id:e.id, label:e.label, sig:e.sig, at:e.at, month:e.month, size:e.size }; }))); }catch(e){}
   }
-  function undoDrop(e){ try{ localStorage.removeItem('wc-undo-'+e.id); }catch(x){} }
+  function undoDrop(e){ try{ sessionStorage.removeItem('wc-undo-'+e.id); }catch(x){} }
   function undoPush(prevRaw, fromTyping){
     let prev; try{ prev = JSON.parse(prevRaw); }catch(e){ return; }
     const d = undoDescribe(prev), now = Date.now(), top = undoList[undoList.length-1];
@@ -1627,7 +1632,7 @@
     while(undoList.length > 1 && (undoList.length > UNDO_MAX || total > UNDO_BYTES)){ const old = undoList.shift(); total -= old.size; undoDrop(old); }
     let ok = false;
     while(!ok){
-      try{ localStorage.setItem('wc-undo-'+e.id, prevRaw); ok = true; }
+      try{ sessionStorage.setItem('wc-undo-'+e.id, prevRaw); ok = true; }
       catch(x){ if(undoList.length > 1){ undoDrop(undoList.shift()); } else break; }
     }
     if(!ok) e.mem = prevRaw;          // места нет совсем — держим только в памяти до закрытия приложения
@@ -1641,9 +1646,11 @@
   function undoLoad(){
     state.version = CURRENT_VERSION;
     undoBase = JSON.stringify(state);
+    // до v28.1 история лежала в localStorage и копилась между запусками — убираем её
+    try{ Object.keys(localStorage).forEach(function(k){ if(k.indexOf('wc-undo') === 0) localStorage.removeItem(k); }); }catch(e){}
     try{
-      const list = JSON.parse(localStorage.getItem('wc-undo') || '[]');
-      undoList = Array.isArray(list) ? list.filter(function(e){ return e && e.id && localStorage.getItem('wc-undo-'+e.id) != null; }) : [];
+      const list = JSON.parse(sessionStorage.getItem('wc-undo') || '[]');
+      undoList = Array.isArray(list) ? list.filter(function(e){ return e && e.id && sessionStorage.getItem('wc-undo-'+e.id) != null; }) : [];
     }catch(e){ undoList = []; }
   }
   function undoAgo(t){
@@ -1656,13 +1663,13 @@
   }
   function undoBtnHtml(){
     if(!undoList.length) return '';
-    return '  <div class="undo-btn" onclick="WC.undo()">↶ Отменить'+(undoList.length > 1 ? '<span class="uc">'+undoList.length+'</span>' : '')+'</div>';
+    return '  <div class="undo-btn" onclick="WC.undo()">↶ Отменить</div>';
   }
   function undoApply(){
     const e = undoList.pop();
     if(!e) return;
     let raw = e.mem;
-    if(raw == null){ try{ raw = localStorage.getItem('wc-undo-'+e.id); }catch(x){} }
+    if(raw == null){ try{ raw = sessionStorage.getItem('wc-undo-'+e.id); }catch(x){} }
     undoDrop(e); undoSaveIndex();
     if(raw == null){ showAlert('Это изменение уже нельзя отменить: копия не сохранилась.'); return; }
     const prev = JSON.parse(raw);
@@ -2195,6 +2202,7 @@
     if(!activeWorkplaces().length) html += emptyWorkHtml('Добавь своё место работы: название, оплату за смену или за час и, если есть, процент с продаж. После этого смены можно отмечать прямо в календаре.');
 
 
+    html += '<div class="cal-mid">';   // календарь, строка «Сегодня» и период — по центру свободного места
     html += '<div class="weekdays cal-weekdays" style="'+weekdayVars(m)+'">' + WEEKDAYS.map(w=>'<div>'+w+'</div>').join('') + '</div>';
 
     html += '<div class="grid cal-grid'+slideCls()+'">';
@@ -2239,8 +2247,9 @@
 
     if(!rangeMode) html += todayCardHtml();   // день открывается шторкой (renderDaySheet)
     html += renderRangePanel();
+    html += '</div>';
 
-    return html;
+    return '<div class="cal-page">'+html+'</div>';
   }
 
   function renderReportsTab(){
@@ -2796,7 +2805,7 @@
   let sheetAnim = true;   // шторка выезжает только при открытии дня, а не при каждой перерисовке   // новый экран: у какой смены раскрыто время (пресеты, с–до, перерыв)
   function dUndoHtml(){
     if(!undoList.length) return '';
-    return '<div class="d-undo" onclick="WC.undo()" title="Отменить">↶'+(undoList.length > 1 ? '<i>'+undoList.length+'</i>' : '')+'</div>';
+    return '<div class="d-undo" onclick="WC.undo()" title="Отменить">↶</div>';
   }
   let dataVer = 0, topCache = { key:null, ms:null };   // dataVer растёт при каждом сохранении данных
   function monthStatsCached(y, m){
